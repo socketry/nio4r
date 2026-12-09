@@ -9,6 +9,11 @@
 #include "libev.h"
 #include "ruby.h"
 #include "ruby/io.h"
+#include "ruby/thread.h"
+
+#ifndef HAVE_RB_GC_MARK_MOVABLE
+#define rb_gc_mark_movable rb_gc_mark
+#endif
 
 struct NIO_Selector {
     struct ev_loop *ev_loop;
@@ -16,10 +21,14 @@ struct NIO_Selector {
     struct ev_io wakeup;
 
     int ready_count;
-    int closed, selecting;
+    int closed, selecting, has_block;
     int wakeup_reader, wakeup_writer;
     volatile int wakeup_fired;
+    volatile int wakeup_pending;
 
+    VALUE selectables;
+    VALUE lock;
+    VALUE lock_holder;
     VALUE ready_array;
 };
 
@@ -30,6 +39,10 @@ struct NIO_callback_data {
 
 struct NIO_Monitor {
     VALUE self;
+    VALUE io;
+    VALUE interests_sym;
+    VALUE selector_obj;
+    VALUE value;
     int interests, revents;
     struct ev_io ev_io;
     struct NIO_Selector *selector;
@@ -41,6 +54,10 @@ struct NIO_ByteBuffer {
 };
 
 struct NIO_Selector *NIO_Selector_unwrap(VALUE selector);
+
+/* Internal monitor lifecycle helpers shared with NIO::Selector */
+VALUE NIO_Monitor_new_internal(VALUE io, VALUE interests, VALUE selector_obj, struct NIO_Selector *selector);
+void NIO_Monitor_close_internal(VALUE monitor_obj, int deregister);
 
 /* Thunk between libev callbacks in NIO::Monitors and NIO::Selectors */
 void NIO_Selector_monitor_callback(struct ev_loop *ev_loop, struct ev_io *io, int revents);
