@@ -178,6 +178,43 @@ RSpec.describe NIO::Selector do
 
       expect { subject.wakeup }.to raise_exception IOError
     end
+
+    it "coalesces repeated wakeups before select" do
+      subject.register(reader, :r)
+
+      100.times { subject.wakeup }
+      expect(subject.select(1)).to eq []
+      expect(subject.select(0)).to be_nil
+    end
+
+    it "coalesces concurrent wakeups across threads without losing wakeups" do
+      subject.register(reader, :r)
+
+      Timeout.timeout(5) do
+        20.times do
+          ready = Queue.new
+          select_thread = Thread.new do
+            ready << true
+            subject.select
+          end
+
+          ready.pop
+          Thread.pass until select_thread.status == "sleep" || !select_thread.alive?
+
+          wakers = Array.new(4) do
+            Thread.new { 50.times { subject.wakeup } }
+          end
+
+          expect(select_thread.value).to eq []
+          wakers.each(&:join)
+
+          # Drain any wakeup signaled after select returned
+          subject.select(0)
+        end
+      end
+
+      expect(subject.select(0)).to be_nil
+    end
   end
 
   context "select" do
@@ -248,5 +285,115 @@ RSpec.describe NIO::Selector do
   it "closes" do
     subject.close
     expect(subject).to be_closed
+  end
+
+  context "GC compaction" do
+    it "preserves registered monitors and values across GC.compact" do
+      skip "GC.compact not supported" unless GC.respond_to?(:compact)
+
+      pipes = Array.new(16) { IO.pipe }
+      monitors = pipes.each_with_index.map do |(r, _w), idx|
+        monitor = subject.register(r, :r)
+        monitor.value = { index: idx, label: +"monitor-#{idx}" }
+        monitor
+      end
+
+      # Allocate and discard objects to encourage heap movement during compaction
+      Array.new(500) { +"padding" }.clear
+      GC.compact
+
+      monitors.each_with_index do |monitor, idx|
+        r, w = pipes[idx]
+        expect(subject).to be_registered(r)
+        expect(monitor.io).to equal(r)
+        expect(monitor.selector).to equal(subject)
+        expect(monitor.interests).to eq(:r)
+        expect(monitor.value).to eq(index: idx, label: "monitor-#{idx}")
+
+        w << "x"
+      end
+
+      selected = subject.select(1)
+      expect(selected.size).to eq(monitors.size)
+      expect(selected).to match_array(monitors)
+
+      yielded = []
+      count = subject.select(1) { |m| yielded << m }
+      expect(count).to eq(monitors.size)
+      expect(yielded).to match_array(monitors)
+
+      pipes.each do |r, w|
+        subject.deregister(r)
+        r.close
+        w.close
+      end
+      expect(subject).to be_empty
+    end
+
+    it "handles GC.compact while another thread is blocked in select" do
+      skip "GC.compact not supported" unless GC.respond_to?(:compact)
+
+      monitor = subject.register(reader, :r)
+      monitor.value = +"live-payload"
+
+      ready = Queue.new
+      select_thread = Thread.new do
+        ready << true
+        subject.select(2)
+      end
+
+      ready.pop
+      Thread.pass until select_thread.status == "sleep" || !select_thread.alive?
+
+      Array.new(500) { +"padding" }.clear
+      GC.compact
+
+      writer << "ping"
+      selected = select_thread.value
+
+      expect(selected).to eq([monitor])
+      expect(selected.first.value).to eq("live-payload")
+      expect(reader.read(4)).to eq("ping")
+    end
+  end
+
+  context "uninitialized selector" do
+    it "safely handles empty? and registered? on an allocated selector" do
+      skip "C extension specific" unless NIO.engine == "libev"
+
+      uninitialized = described_class.allocate
+      expect(uninitialized).to be_empty
+      expect(uninitialized).not_to be_registered(reader)
+    end
+  end
+
+  if defined?(Ractor)
+    context "Ractor safety" do
+      it "operates safely inside a non-main Ractor" do
+        skip "Ractor requires C extension" unless NIO.engine == "libev"
+
+        ractor = Ractor.new do
+          selector = NIO::Selector.new
+          r, w = IO.pipe
+          monitor = selector.register(r, :r)
+          monitor.value = "ractor-ok"
+
+          w << "hi"
+          selected = selector.select(1)
+          payload = selected.first.value
+          data = r.read(2)
+
+          selector.deregister(r)
+          selector.close
+          r.close
+          w.close
+
+          [payload, data, selector.closed?, monitor.closed?]
+        end
+
+        result = ractor.respond_to?(:value) ? ractor.value : ractor.take
+        expect(result).to eq(["ractor-ok", "hi", true, true])
+      end
+    end
   end
 end
