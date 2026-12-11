@@ -243,13 +243,11 @@ public class Selector extends RubyObject {
                     result = this.selector.selectNow();
                 } else if(t < 0) {
                     throw runtime.newArgumentError("time interval must be positive");
+                } else if(t > 0) {
+                    long timeoutMilliSeconds = (long)Math.ceil(t * 1000);
+                    result = this.selector.select(timeoutMilliSeconds);
                 } else {
-                    long timeoutMilliSeconds = (long)(t * 1000);
-                    if(timeoutMilliSeconds == 0) {
-                      result = this.selector.selectNow();
-                    } else {
-                      result = this.selector.select(timeoutMilliSeconds);
-                    }
+                    result = this.selector.selectNow();
                 }
             }
             context.getThread().afterBlockingCall();
