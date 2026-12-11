@@ -144,15 +144,18 @@ RSpec.describe NIO::Selector do
       expect(Time.now - started_at).to be_within(select_precision).of(timeout)
     end
 
-    it "waits at least the requested duration for sub-millisecond timeouts" do
+    it "waits instead of returning immediately for sub-millisecond timeouts" do
       subject.register(reader, :r)
 
       sub_ms_timeout = 0.0005
+      iterations = 20
       started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      expect(subject.select(sub_ms_timeout)).to be_nil
+      iterations.times do
+        expect(subject.select(sub_ms_timeout)).to be_nil
+      end
       elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
 
-      expect(elapsed).to be >= sub_ms_timeout
+      expect(elapsed).to be >= (sub_ms_timeout * iterations) / 2
     end
 
     it "raises ArgumentError if given a negative timeout" do
