@@ -15,15 +15,29 @@
 #endif
 
 #include <assert.h>
+#include <errno.h>
 #include <fcntl.h>
 
 static VALUE mNIO = Qnil;
-static VALUE cNIO_Monitor = Qnil;
 static VALUE cNIO_Selector = Qnil;
+
+static VALUE sym_epoll = Qnil;
+static VALUE sym_poll = Qnil;
+static VALUE sym_kqueue = Qnil;
+static VALUE sym_select = Qnil;
+static VALUE sym_port = Qnil;
+static VALUE sym_linuxaio = Qnil;
+static VALUE sym_io_uring = Qnil;
+static VALUE sym_unknown = Qnil;
+
+static ID id_inspect;
 
 /* Allocator/deallocator */
 static VALUE NIO_Selector_allocate(VALUE klass);
 static void NIO_Selector_mark(void *data);
+#ifdef HAVE_RB_GC_MARK_MOVABLE
+static void NIO_Selector_compact(void *data);
+#endif
 static void NIO_Selector_shutdown(struct NIO_Selector *selector);
 static void NIO_Selector_free(void *data);
 static size_t NIO_Selector_memsize(const void *data);
@@ -81,19 +95,29 @@ void Init_NIO_Selector(void)
     rb_define_method(cNIO_Selector, "closed?", NIO_Selector_closed, 0);
     rb_define_method(cNIO_Selector, "empty?", NIO_Selector_is_empty, 0);
 
-    cNIO_Monitor = rb_define_class_under(mNIO, "Monitor", rb_cObject);
+    sym_epoll = ID2SYM(rb_intern("epoll"));
+    sym_poll = ID2SYM(rb_intern("poll"));
+    sym_kqueue = ID2SYM(rb_intern("kqueue"));
+    sym_select = ID2SYM(rb_intern("select"));
+    sym_port = ID2SYM(rb_intern("port"));
+    sym_linuxaio = ID2SYM(rb_intern("linuxaio"));
+    sym_io_uring = ID2SYM(rb_intern("io_uring"));
+    sym_unknown = ID2SYM(rb_intern("unknown"));
+
+    id_inspect = rb_intern("inspect");
 }
 
 static const rb_data_type_t NIO_Selector_type = {
-    "NIO::Selector",
-    {
-        NIO_Selector_mark,
-        NIO_Selector_free,
-        NIO_Selector_memsize,
+    .wrap_struct_name = "NIO::Selector",
+    .function = {
+        .dmark = NIO_Selector_mark,
+        .dfree = NIO_Selector_free,
+        .dsize = NIO_Selector_memsize,
+#ifdef HAVE_RB_GC_MARK_MOVABLE
+        .dcompact = NIO_Selector_compact,
+#endif
     },
-    0,
-    0,
-    RUBY_TYPED_WB_PROTECTED // Don't free immediately because of shutdown
+    .flags = RUBY_TYPED_WB_PROTECTED // Don't free immediately because of shutdown
 };
 
 /* Create the libev event loop and incoming event buffer */
@@ -129,7 +153,11 @@ static VALUE NIO_Selector_allocate(VALUE klass)
     ev_io_init(&selector->wakeup, NIO_Selector_wakeup_callback, selector->wakeup_reader, EV_READ);
     selector->wakeup.data = (void *)selector;
 
-    selector->closed = selector->selecting = selector->wakeup_fired = selector->ready_count = 0;
+    selector->closed = selector->selecting = selector->has_block = 0;
+    selector->wakeup_fired = selector->wakeup_pending = selector->ready_count = 0;
+    RB_OBJ_WRITE(obj, &selector->selectables, Qnil);
+    RB_OBJ_WRITE(obj, &selector->lock, Qnil);
+    RB_OBJ_WRITE(obj, &selector->lock_holder, Qnil);
     RB_OBJ_WRITE(obj, &selector->ready_array, Qnil);
     return obj;
 }
@@ -141,14 +169,25 @@ struct NIO_Selector *NIO_Selector_unwrap(VALUE self)
     return selector;
 }
 
-/* NIO selectors store all Ruby objects in instance variables so mark is a stub */
 static void NIO_Selector_mark(void *data)
 {
     struct NIO_Selector *selector = (struct NIO_Selector *)data;
-    if (selector->ready_array != Qnil) {
-        rb_gc_mark(selector->ready_array);
-    }
+    rb_gc_mark_movable(selector->selectables);
+    rb_gc_mark_movable(selector->lock);
+    rb_gc_mark_movable(selector->lock_holder);
+    rb_gc_mark_movable(selector->ready_array);
 }
+
+#ifdef HAVE_RB_GC_MARK_MOVABLE
+static void NIO_Selector_compact(void *data)
+{
+    struct NIO_Selector *selector = (struct NIO_Selector *)data;
+    selector->selectables = rb_gc_location(selector->selectables);
+    selector->lock = rb_gc_location(selector->lock);
+    selector->lock_holder = rb_gc_location(selector->lock_holder);
+    selector->ready_array = rb_gc_location(selector->ready_array);
+}
+#endif
 
 /* Free a Selector's system resources.
    Called by both NIO::Selector#close and the finalizer below */
@@ -179,6 +218,7 @@ static void NIO_Selector_free(void *data)
 
 static size_t NIO_Selector_memsize(const void *data)
 {
+    (void)data;
     return sizeof(struct NIO_Selector);
 }
 
@@ -188,32 +228,34 @@ static VALUE NIO_Selector_supported_backends(VALUE klass)
     unsigned int backends = ev_supported_backends();
     VALUE result = rb_ary_new();
 
+    (void)klass;
+
     if (backends & EVBACKEND_EPOLL) {
-        rb_ary_push(result, ID2SYM(rb_intern("epoll")));
+        rb_ary_push(result, sym_epoll);
     }
 
     if (backends & EVBACKEND_POLL) {
-        rb_ary_push(result, ID2SYM(rb_intern("poll")));
+        rb_ary_push(result, sym_poll);
     }
 
     if (backends & EVBACKEND_KQUEUE) {
-        rb_ary_push(result, ID2SYM(rb_intern("kqueue")));
+        rb_ary_push(result, sym_kqueue);
     }
 
     if (backends & EVBACKEND_SELECT) {
-        rb_ary_push(result, ID2SYM(rb_intern("select")));
+        rb_ary_push(result, sym_select);
     }
 
     if (backends & EVBACKEND_PORT) {
-        rb_ary_push(result, ID2SYM(rb_intern("port")));
+        rb_ary_push(result, sym_port);
     }
 
     if (backends & EVBACKEND_LINUXAIO) {
-        rb_ary_push(result, ID2SYM(rb_intern("linuxaio")));
+        rb_ary_push(result, sym_linuxaio);
     }
 
     if (backends & EVBACKEND_IOURING) {
-        rb_ary_push(result, ID2SYM(rb_intern("io_uring")));
+        rb_ary_push(result, sym_io_uring);
     }
 
     return result;
@@ -223,10 +265,7 @@ static VALUE NIO_Selector_supported_backends(VALUE klass)
    translated into an MRI cext */
 static VALUE NIO_Selector_initialize(int argc, VALUE *argv, VALUE self)
 {
-    ID backend_id;
     VALUE backend;
-    VALUE lock;
-
     struct NIO_Selector *selector;
     unsigned int flags = 0;
 
@@ -236,27 +275,25 @@ static VALUE NIO_Selector_initialize(int argc, VALUE *argv, VALUE self)
 
     if (backend != Qnil) {
         if (!rb_ary_includes(NIO_Selector_supported_backends(CLASS_OF(self)), backend)) {
-            rb_raise(rb_eArgError, "unsupported backend: %s", RSTRING_PTR(rb_funcall(backend, rb_intern("inspect"), 0)));
+            rb_raise(rb_eArgError, "unsupported backend: %s", RSTRING_PTR(rb_funcall(backend, id_inspect, 0)));
         }
 
-        backend_id = SYM2ID(backend);
-
-        if (backend_id == rb_intern("epoll")) {
+        if (backend == sym_epoll) {
             flags = EVBACKEND_EPOLL;
-        } else if (backend_id == rb_intern("poll")) {
+        } else if (backend == sym_poll) {
             flags = EVBACKEND_POLL;
-        } else if (backend_id == rb_intern("kqueue")) {
+        } else if (backend == sym_kqueue) {
             flags = EVBACKEND_KQUEUE;
-        } else if (backend_id == rb_intern("select")) {
+        } else if (backend == sym_select) {
             flags = EVBACKEND_SELECT;
-        } else if (backend_id == rb_intern("port")) {
+        } else if (backend == sym_port) {
             flags = EVBACKEND_PORT;
-        } else if (backend_id == rb_intern("linuxaio")) {
+        } else if (backend == sym_linuxaio) {
             flags = EVBACKEND_LINUXAIO;
-        } else if (backend_id == rb_intern("io_uring")) {
+        } else if (backend == sym_io_uring) {
             flags = EVBACKEND_IOURING;
         } else {
-            rb_raise(rb_eArgError, "unsupported backend: %s", RSTRING_PTR(rb_funcall(backend, rb_intern("inspect"), 0)));
+            rb_raise(rb_eArgError, "unsupported backend: %s", RSTRING_PTR(rb_funcall(backend, id_inspect, 0)));
         }
     }
 
@@ -270,12 +307,9 @@ static VALUE NIO_Selector_initialize(int argc, VALUE *argv, VALUE self)
 
     ev_io_start(selector->ev_loop, &selector->wakeup);
 
-    rb_ivar_set(self, rb_intern("selectables"), rb_hash_new());
-    rb_ivar_set(self, rb_intern("lock_holder"), Qnil);
-
-    lock = rb_class_new_instance(0, 0, rb_const_get(rb_cObject, rb_intern("Mutex")));
-    rb_ivar_set(self, rb_intern("lock"), lock);
-    rb_ivar_set(self, rb_intern("lock_holder"), Qnil);
+    RB_OBJ_WRITE(self, &selector->selectables, rb_hash_new());
+    RB_OBJ_WRITE(self, &selector->lock, rb_mutex_new());
+    RB_OBJ_WRITE(self, &selector->lock_holder, Qnil);
 
     return Qnil;
 }
@@ -291,39 +325,39 @@ static VALUE NIO_Selector_backend(VALUE self)
 
     switch (ev_backend(selector->ev_loop)) {
         case EVBACKEND_EPOLL:
-            return ID2SYM(rb_intern("epoll"));
+            return sym_epoll;
         case EVBACKEND_POLL:
-            return ID2SYM(rb_intern("poll"));
+            return sym_poll;
         case EVBACKEND_KQUEUE:
-            return ID2SYM(rb_intern("kqueue"));
+            return sym_kqueue;
         case EVBACKEND_SELECT:
-            return ID2SYM(rb_intern("select"));
+            return sym_select;
         case EVBACKEND_PORT:
-            return ID2SYM(rb_intern("port"));
+            return sym_port;
         case EVBACKEND_LINUXAIO:
-            return ID2SYM(rb_intern("linuxaio"));
+            return sym_linuxaio;
         case EVBACKEND_IOURING:
-            return ID2SYM(rb_intern("io_uring"));
+            return sym_io_uring;
     }
 
-    return ID2SYM(rb_intern("unknown"));
+    return sym_unknown;
 }
 
 /* Synchronize around a reentrant selector lock */
 static VALUE NIO_Selector_synchronize(VALUE self, VALUE (*func)(VALUE arg), VALUE arg)
 {
-    VALUE current_thread, lock_holder, lock;
+    struct NIO_Selector *selector;
+    VALUE current_thread;
 
+    TypedData_Get_Struct(self, struct NIO_Selector, &NIO_Selector_type, selector);
     current_thread = rb_thread_current();
-    lock_holder = rb_ivar_get(self, rb_intern("lock_holder"));
 
-    if (lock_holder != current_thread) {
-        lock = rb_ivar_get(self, rb_intern("lock"));
-        rb_funcall(lock, rb_intern("lock"), 0);
-        rb_ivar_set(self, rb_intern("lock_holder"), current_thread);
+    if (selector->lock_holder != current_thread) {
+        rb_mutex_lock(selector->lock);
+        RB_OBJ_WRITE(self, &selector->lock_holder, current_thread);
 
         /* We've acquired the lock, so ensure we unlock it */
-        return rb_ensure(func, (VALUE)arg, NIO_Selector_unlock, self);
+        return rb_ensure(func, arg, NIO_Selector_unlock, self);
     } else {
         /* We already hold the selector lock, so no need to unlock it */
         return func(arg);
@@ -333,12 +367,11 @@ static VALUE NIO_Selector_synchronize(VALUE self, VALUE (*func)(VALUE arg), VALU
 /* Unlock the selector mutex */
 static VALUE NIO_Selector_unlock(VALUE self)
 {
-    VALUE lock;
+    struct NIO_Selector *selector;
 
-    rb_ivar_set(self, rb_intern("lock_holder"), Qnil);
-
-    lock = rb_ivar_get(self, rb_intern("lock"));
-    rb_funcall(lock, rb_intern("unlock"), 0);
+    TypedData_Get_Struct(self, struct NIO_Selector, &NIO_Selector_type, selector);
+    RB_OBJ_WRITE(self, &selector->lock_holder, Qnil);
+    rb_mutex_unlock(selector->lock);
 
     return Qnil;
 }
@@ -353,8 +386,7 @@ static VALUE NIO_Selector_register(VALUE self, VALUE io, VALUE interests)
 /* Internal implementation of register after acquiring mutex */
 static VALUE NIO_Selector_register_synchronized(VALUE _args)
 {
-    VALUE self, io, interests, selectables, monitor;
-    VALUE monitor_args[3];
+    VALUE self, io, interests, monitor;
     struct NIO_Selector *selector;
 
     VALUE *args = (VALUE *)_args;
@@ -367,19 +399,13 @@ static VALUE NIO_Selector_register_synchronized(VALUE _args)
         rb_raise(rb_eIOError, "selector is closed");
     }
 
-    selectables = rb_ivar_get(self, rb_intern("selectables"));
-    monitor = rb_hash_lookup(selectables, io);
-
-    if (monitor != Qnil)
+    if (rb_hash_lookup2(selector->selectables, io, Qundef) != Qundef) {
         rb_raise(rb_eArgError, "this IO is already registered with selector");
+    }
 
     /* Create a new NIO::Monitor */
-    monitor_args[0] = io;
-    monitor_args[1] = interests;
-    monitor_args[2] = self;
-
-    monitor = rb_class_new_instance(3, monitor_args, cNIO_Monitor);
-    rb_hash_aset(selectables, rb_funcall(monitor, rb_intern("io"), 0), monitor);
+    monitor = NIO_Monitor_new_internal(io, interests, self, selector);
+    rb_hash_aset(selector->selectables, io, monitor);
 
     return monitor;
 }
@@ -391,20 +417,21 @@ static VALUE NIO_Selector_deregister(VALUE self, VALUE io)
     return NIO_Selector_synchronize(self, NIO_Selector_deregister_synchronized, (VALUE)args);
 }
 
-/* Internal implementation of register after acquiring mutex */
+/* Internal implementation of deregister after acquiring mutex */
 static VALUE NIO_Selector_deregister_synchronized(VALUE _args)
 {
-    VALUE self, io, selectables, monitor;
+    VALUE self, io, monitor;
+    struct NIO_Selector *selector;
 
     VALUE *args = (VALUE *)_args;
     self = args[0];
     io = args[1];
 
-    selectables = rb_ivar_get(self, rb_intern("selectables"));
-    monitor = rb_hash_delete(selectables, io);
+    TypedData_Get_Struct(self, struct NIO_Selector, &NIO_Selector_type, selector);
+    monitor = rb_hash_delete(selector->selectables, io);
 
     if (monitor != Qnil) {
-        rb_funcall(monitor, rb_intern("close"), 1, Qfalse);
+        NIO_Monitor_close_internal(monitor, 0);
     }
 
     return monitor;
@@ -413,10 +440,16 @@ static VALUE NIO_Selector_deregister_synchronized(VALUE _args)
 /* Is the given IO object registered with the selector */
 static VALUE NIO_Selector_is_registered(VALUE self, VALUE io)
 {
-    VALUE selectables = rb_ivar_get(self, rb_intern("selectables"));
+    struct NIO_Selector *selector;
+
+    TypedData_Get_Struct(self, struct NIO_Selector, &NIO_Selector_type, selector);
+
+    if (!RB_TYPE_P(selector->selectables, T_HASH)) {
+        return Qfalse;
+    }
 
     /* Perhaps this should be holding the mutex? */
-    return rb_funcall(selectables, rb_intern("has_key?"), 1, io);
+    return rb_hash_lookup2(selector->selectables, io, Qundef) != Qundef ? Qtrue : Qfalse;
 }
 
 /* Select from all registered IO objects */
@@ -437,38 +470,44 @@ static VALUE NIO_Selector_select(int argc, VALUE *argv, VALUE self)
 /* Internal implementation of select with the selector lock held */
 static VALUE NIO_Selector_select_synchronized(VALUE _args)
 {
-    int ready;
-    VALUE ready_array;
+    int ready, has_block, prev_has_block;
+    VALUE self, ready_array;
     struct NIO_Selector *selector;
 
     VALUE *args = (VALUE *)_args;
+    self = args[0];
 
-    TypedData_Get_Struct(args[0], struct NIO_Selector, &NIO_Selector_type, selector);
+    TypedData_Get_Struct(self, struct NIO_Selector, &NIO_Selector_type, selector);
 
     if (selector->closed) {
         rb_raise(rb_eIOError, "selector is closed");
     }
 
-    if (!rb_block_given_p()) {
-        RB_OBJ_WRITE(args[0], &selector->ready_array, rb_ary_new());
+    has_block = rb_block_given_p();
+    prev_has_block = selector->has_block;
+    selector->has_block = has_block;
+
+    if (!has_block) {
+        RB_OBJ_WRITE(self, &selector->ready_array, rb_ary_new());
     }
 
     ready = NIO_Selector_run(selector, args[1]);
+    selector->has_block = prev_has_block;
 
     /* Timeout */
     if (ready < 0) {
-        if (!rb_block_given_p()) {
-            RB_OBJ_WRITE(args[0], &selector->ready_array, Qnil);
+        if (!has_block) {
+            RB_OBJ_WRITE(self, &selector->ready_array, Qnil);
         }
 
         return Qnil;
     }
 
-    if (rb_block_given_p()) {
+    if (has_block) {
         return INT2NUM(ready);
     } else {
         ready_array = selector->ready_array;
-        RB_OBJ_WRITE(args[0], &selector->ready_array, Qnil);
+        RB_OBJ_WRITE(self, &selector->ready_array, Qnil);
         return ready_array;
     }
 }
@@ -522,7 +561,29 @@ static VALUE NIO_Selector_wakeup(VALUE self)
     }
 
     selector->wakeup_fired = 1;
-    write(selector->wakeup_writer, "\0", 1);
+#if defined(__GNUC__) || defined(__clang__)
+    if (__atomic_exchange_n(&selector->wakeup_pending, 1, __ATOMIC_ACQ_REL) == 0) {
+        ssize_t r;
+        do {
+            r = write(selector->wakeup_writer, "\0", 1);
+        } while (r < 0 && errno == EINTR);
+
+#if defined(EWOULDBLOCK) && EWOULDBLOCK != EAGAIN
+        if (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+#else
+        if (r < 0 && errno != EAGAIN) {
+#endif
+            __atomic_store_n(&selector->wakeup_pending, 0, __ATOMIC_RELEASE);
+        }
+    }
+#else
+    {
+        ssize_t r;
+        do {
+            r = write(selector->wakeup_writer, "\0", 1);
+        } while (r < 0 && errno == EINTR);
+    }
+#endif
 
     return Qnil;
 }
@@ -562,14 +623,23 @@ static VALUE NIO_Selector_closed_synchronized(VALUE self)
 /* True if there are monitors on the loop */
 static VALUE NIO_Selector_is_empty(VALUE self)
 {
-    VALUE selectables = rb_ivar_get(self, rb_intern("selectables"));
+    struct NIO_Selector *selector;
 
-    return rb_funcall(selectables, rb_intern("empty?"), 0) == Qtrue ? Qtrue : Qfalse;
+    TypedData_Get_Struct(self, struct NIO_Selector, &NIO_Selector_type, selector);
+
+    if (!RB_TYPE_P(selector->selectables, T_HASH)) {
+        return Qtrue;
+    }
+
+    return RHASH_EMPTY_P(selector->selectables) ? Qtrue : Qfalse;
 }
 
 /* Called whenever a timeout fires on the event loop */
 static void NIO_Selector_timeout_callback(struct ev_loop *ev_loop, struct ev_timer *timer, int revents)
 {
+    (void)ev_loop;
+    (void)timer;
+    (void)revents;
 }
 
 /* Called whenever a wakeup request is sent to a selector */
@@ -577,11 +647,28 @@ static void NIO_Selector_wakeup_callback(struct ev_loop *ev_loop, struct ev_io *
 {
     char buffer[128];
     struct NIO_Selector *selector = (struct NIO_Selector *)io->data;
+
+    (void)ev_loop;
+    (void)revents;
+
     selector->selecting = 0;
+    selector->wakeup_fired = 1;
 
     /* Drain the wakeup pipe, giving us level-triggered behavior */
-    while (read(selector->wakeup_reader, buffer, 128) > 0)
-        ;
+    for (;;) {
+        ssize_t r = read(selector->wakeup_reader, buffer, sizeof(buffer));
+        if (r > 0) {
+            continue;
+        }
+        if (r < 0 && errno == EINTR) {
+            continue;
+        }
+        break;
+    }
+
+#if defined(__GNUC__) || defined(__clang__)
+    __atomic_store_n(&selector->wakeup_pending, 0, __ATOMIC_SEQ_CST);
+#endif
 }
 
 /* libev callback fired whenever a monitor gets an event */
@@ -591,13 +678,14 @@ void NIO_Selector_monitor_callback(struct ev_loop *ev_loop, struct ev_io *io, in
     struct NIO_Selector *selector = monitor_data->selector;
     VALUE monitor = monitor_data->self;
 
+    (void)ev_loop;
     assert(monitor_data->interests != 0);
 
     assert(selector != 0);
     selector->ready_count++;
     monitor_data->revents = revents;
 
-    if (rb_block_given_p()) {
+    if (selector->has_block) {
         rb_yield(monitor);
     } else {
         assert(selector->ready_array != Qnil);

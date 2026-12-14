@@ -122,6 +122,21 @@ RSpec.describe NIO::Monitor do
       monitor.value = 42
       expect(monitor.value).to eq(42)
     end
+
+    it "preserves stored values across GC.compact" do
+      skip "GC.compact not supported" unless GC.respond_to?(:compact)
+
+      payload = { key: +"value", list: [1, 2, 3] }
+      monitor.value = payload
+
+      Array.new(500) { +"padding" }.clear
+      GC.compact
+
+      expect(monitor.value).to equal(payload)
+      expect(monitor.io).to equal(writer)
+      expect(monitor.selector).to equal(selector)
+      expect(monitor.interests).to eq(:rw)
+    end
   end
 
   describe "#readiness" do
@@ -145,6 +160,23 @@ RSpec.describe NIO::Monitor do
       expect(reader_peer.readiness).to eq(:r)
       expect(reader_peer).to be_readable
       expect(reader_peer).not_to be_writable
+    end
+  end
+
+  describe "#initialize" do
+    it "raises IOError when initialized with a closed or uninitialized selector" do
+      skip "C extension specific" unless NIO.engine == "libev"
+
+      closed_selector = NIO::Selector.new
+      closed_selector.close
+      expect { described_class.new(writer, :r, closed_selector) }.to raise_error(IOError)
+      expect { described_class.new(writer, :r, NIO::Selector.allocate) }.to raise_error(IOError)
+    end
+
+    it "raises RuntimeError when re-initialized on an active monitor" do
+      skip "C extension specific" unless NIO.engine == "libev"
+
+      expect { monitor.send(:initialize, reader, :r, selector) }.to raise_error(RuntimeError)
     end
   end
 
