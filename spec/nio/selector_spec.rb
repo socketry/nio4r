@@ -123,6 +123,8 @@ RSpec.describe NIO::Selector do
     let(:timeout) {2.0}
     let(:payload) {"hi there"}
 
+    after { subject.close }
+
     it "waits for timeout when selecting from empty selector" do
       started_at = Time.now
       expect(subject.select(timeout)).to be_nil
@@ -142,6 +144,15 @@ RSpec.describe NIO::Selector do
       started_at = Time.now
       expect(subject.select(timeout)).to be_nil
       expect(Time.now - started_at).to be_within(select_precision).of(timeout)
+    end
+
+    it "measures the timeout from the start of each select call", if: NIO.engine == "libev" do
+      subject.select(0)
+      IO.select(nil, nil, nil, 0.05)
+
+      start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      expect(subject.select(0.05)).to be_nil
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - start).to be >= 0.045
     end
 
     it "waits instead of returning immediately for sub-millisecond timeouts" do
@@ -164,6 +175,124 @@ RSpec.describe NIO::Selector do
       expect do
         subject.select(-1)
       end.to raise_exception(ArgumentError)
+    end
+  end
+
+  context "interrupted libev waits", if: NIO.engine == "libev" && RUBY_ENGINE == "ruby" do
+    def selecting_thread(&block)
+      @thread = Thread.new(&block)
+      Timeout.timeout(3) do
+        Thread.pass until @thread.status == "sleep" || !@thread.alive?
+      end
+    end
+
+    after do
+      @thread.kill.join if @thread
+      subject.close
+    end
+
+    it "keeps waiting for IO after a thread wakeup" do
+      IO.pipe do |input, output|
+        monitor = subject.register(input, :r)
+        selecting_thread { subject.select }
+        @thread.wakeup
+        expect(@thread.join(0.05)).to be_nil
+        output.write("x")
+        expect(@thread.join(2)).to be_truthy
+        expect(@thread.value).to eq [monitor]
+      end
+    end
+
+    def expect_interrupted_wait_to_resume
+      selecting_thread { subject.select { |monitor| raise "Unexpected IO: #{monitor}" } }
+      @thread.wakeup
+      expect(@thread.join(0.05)).to be_nil
+      subject.wakeup
+      expect(@thread.join(2)).to be_truthy
+      expect(@thread.value).to eq 0
+    end
+
+    it "still honors an explicit selector wakeup after an interruption" do
+      expect_interrupted_wait_to_resume
+    end
+
+    it "resets the ready count after breaking out of a select block" do
+      IO.pipe do |input, output|
+        subject.register(input, :r)
+        output.write("x")
+        expect(subject.select(0) { break input.read(1) }).to eq "x"
+        expect_interrupted_wait_to_resume
+      end
+    end
+
+    it "resets the ready count after a select block raises" do
+      IO.pipe do |input, output|
+        subject.register(input, :r)
+        output.write("x")
+        expect do
+          subject.select(0) do
+            input.read(1)
+            raise "selection failed"
+          end
+        end.to raise_error(RuntimeError, "selection failed")
+        expect_interrupted_wait_to_resume
+      end
+    end
+
+    it "does not resume waiting after a nested select is aborted" do
+      IO.pipe do |input, output|
+        subject.register(input, :r)
+        output.write("x")
+        aborted = false
+
+        @thread = Thread.new do
+          subject.select do
+            input.read(1)
+            begin
+              Timeout.timeout(0.05) { subject.select }
+            rescue Timeout::Error
+              aborted = true
+            end
+          end
+        end
+
+        expect(@thread.join(2)).to be_truthy
+        expect(aborted).to be true
+        expect(@thread.value).to eq 1
+      end
+    end
+
+    it "consumes a selector wakeup racing with an interruption only once" do
+      selecting_thread { subject.select }
+      @thread.wakeup
+      subject.wakeup
+      expect(@thread.join(2)).to be_truthy
+      expect(@thread.value).to eq []
+
+      start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      expect(subject.select(0.05)).to be_nil
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - start).to be >= 0.045
+    end
+
+    it "keeps the original deadline across repeated thread wakeups" do
+      selecting_thread do
+        start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        result = subject.select(0.2)
+        [result, Process.clock_gettime(Process::CLOCK_MONOTONIC) - start]
+      end
+
+      Timeout.timeout(2) do
+        until @thread.join(0.02)
+          begin
+            @thread.wakeup
+          rescue ThreadError
+            raise if @thread.alive?
+          end
+        end
+      end
+      result, elapsed = @thread.value
+      expect(result).to be_nil
+      expect(elapsed).to be_between(0.19, 1.0)
     end
   end
 

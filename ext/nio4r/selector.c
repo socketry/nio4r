@@ -123,6 +123,7 @@ static VALUE NIO_Selector_allocate(VALUE klass)
     selector->ev_loop = 0;
 
     ev_init(&selector->timer, NIO_Selector_timeout_callback);
+    selector->timer.data = selector;
 
     selector->wakeup_reader = fds[0];
     selector->wakeup_writer = fds[1];
@@ -481,6 +482,7 @@ static int NIO_Selector_run(struct NIO_Selector *selector, VALUE timeout)
     double timeout_val;
 
     selector->selecting = 1;
+    selector->ready_count = 0;
     selector->wakeup_fired = 0;
 
     if (timeout == Qnil) {
@@ -493,13 +495,20 @@ static int NIO_Selector_run(struct NIO_Selector *selector, VALUE timeout)
                select operation */
             ev_run_flags = EVRUN_NOWAIT;
         } else {
+            ev_now_update(selector->ev_loop);
             selector->timer.repeat = timeout_val;
             ev_timer_again(selector->ev_loop, &selector->timer);
         }
     }
 
-    /* libev is patched to release the GIL when it makes its system call */
-    ev_run(selector->ev_loop, ev_run_flags);
+    /* EINTR can end EVRUN_ONCE without firing any callbacks. Keep the
+       timer armed across retries so signals cannot extend the deadline.
+       Only the callback that drains the pipe reports a wakeup. If the
+       timer fires first, an unread wakeup belongs to the next select. */
+    while (ev_run(selector->ev_loop, ev_run_flags) &&
+           ev_run_flags == EVRUN_ONCE && selector->selecting &&
+           selector->ready_count == 0)
+        ;
 
     result = selector->ready_count;
     selector->selecting = selector->ready_count = 0;
@@ -572,6 +581,8 @@ static VALUE NIO_Selector_is_empty(VALUE self)
 /* Called whenever a timeout fires on the event loop */
 static void NIO_Selector_timeout_callback(struct ev_loop *ev_loop, struct ev_timer *timer, int revents)
 {
+    struct NIO_Selector *selector = timer->data;
+    selector->selecting = 0;
 }
 
 /* Called whenever a wakeup request is sent to a selector */
@@ -604,7 +615,10 @@ void NIO_Selector_monitor_callback(struct ev_loop *ev_loop, struct ev_io *io, in
     monitor_data->revents = revents;
 
     if (rb_block_given_p()) {
+        /* A nested select can reset the count, even if the block rescues its exception. */
+        int ready_count = selector->ready_count;
         rb_yield(monitor);
+        selector->ready_count = ready_count;
     } else {
         assert(selector->ready_array != Qnil);
         rb_ary_push(selector->ready_array, monitor);
