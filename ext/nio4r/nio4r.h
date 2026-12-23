@@ -42,6 +42,12 @@ struct NIO_ByteBuffer {
 
 struct NIO_Selector *NIO_Selector_unwrap(VALUE selector);
 
+/* Add a monitor to the selector, which keeps it alive while it's registered */
+void NIO_Selector_add_monitor(VALUE selector, VALUE io, VALUE monitor);
+
+/* Start watching for events. The monitor must already be kept alive by the selector */
+void NIO_Monitor_start(VALUE monitor, VALUE selector);
+
 /* Thunk between libev callbacks in NIO::Monitors and NIO::Selectors */
 void NIO_Selector_monitor_callback(struct ev_loop *ev_loop, struct ev_io *io, int revents);
 

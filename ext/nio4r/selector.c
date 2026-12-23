@@ -46,7 +46,7 @@ static VALUE NIO_Selector_is_empty(VALUE self);
 /* Internal functions */
 static VALUE NIO_Selector_synchronize(VALUE self, VALUE (*func)(VALUE arg), VALUE arg);
 static VALUE NIO_Selector_unlock(VALUE lock);
-static VALUE NIO_Selector_register_synchronized(VALUE arg);
+static VALUE NIO_Selector_add_monitor_synchronized(VALUE arg);
 static VALUE NIO_Selector_deregister_synchronized(VALUE arg);
 static VALUE NIO_Selector_select_synchronized(VALUE arg);
 static VALUE NIO_Selector_close_synchronized(VALUE arg);
@@ -346,21 +346,28 @@ static VALUE NIO_Selector_unlock(VALUE self)
 /* Register an IO object with the selector for the given interests */
 static VALUE NIO_Selector_register(VALUE self, VALUE io, VALUE interests)
 {
-    VALUE args[3] = {self, io, interests};
-    return NIO_Selector_synchronize(self, NIO_Selector_register_synchronized, (VALUE)args);
+    VALUE args[3] = {io, interests, self};
+
+    /* The monitor adds itself to the selector */
+    return rb_class_new_instance(3, args, cNIO_Monitor);
 }
 
-/* Internal implementation of register after acquiring mutex */
-static VALUE NIO_Selector_register_synchronized(VALUE _args)
+void NIO_Selector_add_monitor(VALUE self, VALUE io, VALUE monitor)
 {
-    VALUE self, io, interests, selectables, monitor;
-    VALUE monitor_args[3];
+    VALUE args[3] = {self, io, monitor};
+    NIO_Selector_synchronize(self, NIO_Selector_add_monitor_synchronized, (VALUE)args);
+}
+
+/* Internal implementation of add_monitor after acquiring mutex */
+static VALUE NIO_Selector_add_monitor_synchronized(VALUE _args)
+{
+    VALUE self, io, selectables, monitor;
     struct NIO_Selector *selector;
 
     VALUE *args = (VALUE *)_args;
     self = args[0];
     io = args[1];
-    interests = args[2];
+    monitor = args[2];
 
     TypedData_Get_Struct(self, struct NIO_Selector, &NIO_Selector_type, selector);
     if (selector->closed) {
@@ -368,20 +375,14 @@ static VALUE NIO_Selector_register_synchronized(VALUE _args)
     }
 
     selectables = rb_ivar_get(self, rb_intern("selectables"));
-    monitor = rb_hash_lookup(selectables, io);
 
-    if (monitor != Qnil)
+    if (rb_hash_lookup(selectables, io) != Qnil)
         rb_raise(rb_eArgError, "this IO is already registered with selector");
 
-    /* Create a new NIO::Monitor */
-    monitor_args[0] = io;
-    monitor_args[1] = interests;
-    monitor_args[2] = self;
+    rb_hash_aset(selectables, io, monitor);
+    NIO_Monitor_start(monitor, self);
 
-    monitor = rb_class_new_instance(3, monitor_args, cNIO_Monitor);
-    rb_hash_aset(selectables, rb_funcall(monitor, rb_intern("io"), 0), monitor);
-
-    return monitor;
+    return Qnil;
 }
 
 /* Deregister an IO object from the selector */
