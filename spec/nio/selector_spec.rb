@@ -170,6 +170,49 @@ RSpec.describe NIO::Selector do
   context "wakeup" do
     let(:select_precision) {0.2}
 
+    after { subject.close }
+
+    it "returns an empty array for a pending wakeup only once", if: NIO.engine == "libev" do
+      subject.wakeup
+      expect(subject.select(1)).to eq []
+      expect(subject.select(0)).to be_nil
+    end
+
+    it "returns zero without yielding for a pending wakeup", if: NIO.engine == "libev" do
+      subject.wakeup
+      expect(subject.select(1) { raise "Unexpected IO" }).to eq 0
+      expect(subject.select(0)).to be_nil
+    end
+
+    it "reports a wakeup only when drained after a timeout",
+      if: NIO.engine == "libev" && RUBY_ENGINE == "ruby" && Signal.list.key?("USR1") do
+      selector = subject
+      waiter = Thread.current
+
+      # Give the sender time to deliver USR1 even on busy CI runners.
+      timeout = 0.5
+      previous = Signal.trap("USR1") do
+        # Keep libev from polling the wakeup pipe again until the
+        # original select deadline has passed.
+        selector.wakeup
+        sleep(timeout + 0.05)
+      end
+
+      begin
+        sender = Thread.new do
+          Thread.pass until waiter.status == "sleep"
+          Process.kill("USR1", Process.pid)
+        end
+
+        expect(selector.select(timeout)).to be_nil
+        expect(selector.select(0)).to eq []
+        expect(selector.select(0)).to be_nil
+      ensure
+        sender.kill.join if sender
+        Signal.trap("USR1", previous)
+      end
+    end
+
     it "wakes up if signaled to from another thread" do
       subject.register(reader, :r)
 

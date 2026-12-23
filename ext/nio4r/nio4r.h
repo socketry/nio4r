@@ -18,7 +18,7 @@ struct NIO_Selector {
     int ready_count;
     int closed, selecting;
     int wakeup_reader, wakeup_writer;
-    volatile int wakeup_fired;
+    int wakeup_fired;
 
     VALUE ready_array;
 };

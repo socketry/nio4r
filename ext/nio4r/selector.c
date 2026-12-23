@@ -15,6 +15,7 @@
 #endif
 
 #include <assert.h>
+#include <errno.h>
 #include <fcntl.h>
 
 static VALUE mNIO = Qnil;
@@ -521,8 +522,9 @@ static VALUE NIO_Selector_wakeup(VALUE self)
         rb_raise(rb_eIOError, "selector is closed");
     }
 
-    selector->wakeup_fired = 1;
-    write(selector->wakeup_writer, "\0", 1);
+    /* A full pipe already signals a wakeup. Retry only interrupted writes. */
+    while (write(selector->wakeup_writer, "\0", 1) < 0 && errno == EINTR)
+        ;
 
     return Qnil;
 }
@@ -578,10 +580,14 @@ static void NIO_Selector_wakeup_callback(struct ev_loop *ev_loop, struct ev_io *
     char buffer[128];
     struct NIO_Selector *selector = (struct NIO_Selector *)io->data;
     selector->selecting = 0;
+    selector->wakeup_fired = 1;
 
     /* Drain the wakeup pipe, giving us level-triggered behavior */
-    while (read(selector->wakeup_reader, buffer, 128) > 0)
-        ;
+    for (;;) {
+        ssize_t n = read(selector->wakeup_reader, buffer, sizeof(buffer));
+        if (n == 0 || (n < 0 && errno != EINTR))
+            break;
+    }
 }
 
 /* libev callback fired whenever a monitor gets an event */
