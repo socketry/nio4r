@@ -30,7 +30,7 @@ RSpec.describe OpenSSL::SSL::SSLSocket do
       cert.not_after = Time.now + (7 * 24 * 60 * 60)
       cert.public_key = ssl_key.public_key
 
-      cert.sign(ssl_key, OpenSSL::Digest::SHA256.new)
+      cert.sign(ssl_key, OpenSSL::Digest.new("SHA256"))
     end
   end
 
