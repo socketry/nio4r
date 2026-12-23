@@ -19,5 +19,5 @@ end
 group :development, :test do
   gem "rake-compiler", "~> 1.2", require: false
   gem "rspec", "~> 3.7", require: false
-  gem "rubocop", "0.82.0", require: false
+  gem "rubocop", require: false
 end

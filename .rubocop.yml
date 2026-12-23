@@ -1,6 +1,10 @@
 AllCops:
   TargetRubyVersion: 2.4
   DisplayCopNames: true
+  NewCops: disable
+
+Bundler/GemFilename:
+  EnforcedStyle: gems.rb
 
 Layout/HashAlignment:
   Enabled: false
@@ -40,7 +44,7 @@ Lint/StructNewOverride:
 #
 
 Metrics/AbcSize:
-  Max: 35
+  Max: 40
 
 Metrics/BlockLength:
   Max: 128
@@ -60,10 +64,20 @@ Metrics/PerceivedComplexity:
   Max: 15
 
 #
+# Naming
+#
+
+Naming/VariableNumber:
+  Enabled: false
+
+#
 # Style
 #
 
 Style/ExponentialNotation:
+  Enabled: false
+
+Style/ExplicitBlockArgument:
   Enabled: false
 
 Style/FormatStringToken:
@@ -84,13 +98,22 @@ Style/HashTransformKeys:
 Style/HashTransformValues:
   Enabled: false
 
+Style/MultipleComparison:
+  Enabled: false
+
 Style/NumericPredicate:
+  Enabled: false
+
+Style/OptionalBooleanParameter:
   Enabled: false
 
 Style/RescueModifier:
   Enabled: false
 
 Style/SafeNavigation:
+  Enabled: false
+
+Style/SoleNestedConditional:
   Enabled: false
 
 Style/StringLiterals:
