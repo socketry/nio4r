@@ -198,6 +198,12 @@ RSpec.describe NIO::ByteBuffer do
       expect(bytebuffer[bytebuffer.limit - 1]).to eq example_string.bytes.last
       expect { bytebuffer[bytebuffer.limit] }.to raise_error(ArgumentError)
     end
+
+    it "returns bytes above 0x7f as unsigned integers" do
+      bytebuffer << "\xFF\x80".b
+      expect(bytebuffer[0]).to eq 0xFF
+      expect(bytebuffer[1]).to eq 0x80
+    end
   end
 
   describe "#<<" do
@@ -311,6 +317,15 @@ RSpec.describe NIO::ByteBuffer do
       bytes = []
       bytebuffer.each { |byte| bytes << byte }
       expect(bytes).to eq example_string.bytes
+    end
+
+    it "yields bytes above 0x7f as unsigned integers" do
+      bytebuffer << "\xFF\x80".b
+      bytebuffer.flip
+
+      bytes = []
+      bytebuffer.each { |byte| bytes << byte }
+      expect(bytes).to eq [0xFF, 0x80]
     end
   end
 
