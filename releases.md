@@ -1,5 +1,32 @@
 # Releases
 
+## Unreleased
+
+Changes to the C extension:
+
+  - Fix crash when a selector is closed by the block given to `select`, or by a signal handler. The block isn't called for any other monitors after the selector is closed.
+  - Fix crash when using a monitor created by `NIO::Monitor.new`, by registering it with the selector.
+  - Fix crash when changing the interests of a monitor after its selector is closed. This now raises `IOError`.
+  - Fix memory leak when a selector is closed or garbage collected.
+  - `NIO::ByteBuffer.new` raises `ArgumentError` if the capacity is negative.
+  - Fix error message when `NIO::ByteBuffer#read_from` fails, which referred to a write.
+
+Changes to the pure Ruby implementation:
+
+  - Fix `NIO::ByteBuffer#get` losing data when a buffer is read in several parts.
+  - `NIO::ByteBuffer#<<` measures strings in bytes rather than characters.
+  - `NIO::ByteBuffer#position=` raises `ArgumentError` if the position exceeds the limit.
+  - Add `NIO::ByteBuffer#size`.
+  - `NIO::Monitor#add_interest` and `#remove_interest` raise `EOFError` if the monitor is closed.
+
+Changes to the JRuby implementation:
+
+  - Round timeouts up to the next millisecond, so that `select` doesn't return too early.
+
+## v2.7.5
+
+  - Fix specs when `OpenSSL::SSL::SSLContext#set_minmax_proto_version` isn't available.
+
 ## v2.7.4
 
   - Fix JRuby release.
