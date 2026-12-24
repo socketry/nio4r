@@ -201,6 +201,22 @@ RSpec.describe NIO::Selector do
       expect(subject.select(0)).to be_nil
     end
 
+    it "can be woken up after a forked process handles a wakeup", if: Process.respond_to?(:fork) do
+      # The event queue used by the kqueue backend isn't inherited by child processes
+      selector = NIO.engine == "libev" ? described_class.new(:poll) : subject
+      selector.wakeup
+
+      Process.wait(fork { selector.select(0) && exit!(true) })
+      thread = Thread.new { selector.select }
+      Thread.pass until thread.status == "sleep"
+      selector.wakeup
+
+      expect(thread.join(2)).to be_truthy
+    ensure
+      thread&.kill&.join
+      selector&.close
+    end
+
     it "coalesces concurrent wakeups across threads without losing wakeups" do
       subject.register(reader, :r)
 

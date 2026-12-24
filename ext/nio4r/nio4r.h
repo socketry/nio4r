@@ -25,7 +25,6 @@ struct NIO_Selector {
     int running; /* The number of (nested) calls to ev_run */
     int wakeup_reader, wakeup_writer;
     volatile int wakeup_fired;
-    volatile int wakeup_pending;
 
     VALUE selectables;
     VALUE lock;

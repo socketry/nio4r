@@ -15,7 +15,6 @@
 #endif
 
 #include <assert.h>
-#include <errno.h>
 #include <fcntl.h>
 
 static VALUE mNIO = Qnil;
@@ -160,7 +159,7 @@ static VALUE NIO_Selector_allocate(VALUE klass)
     selector->wakeup.data = (void *)selector;
 
     selector->closed = selector->selecting = selector->running = 0;
-    selector->wakeup_fired = selector->wakeup_pending = selector->ready_count = 0;
+    selector->wakeup_fired = selector->ready_count = 0;
     RB_OBJ_WRITE(obj, &selector->selectables, Qnil);
     RB_OBJ_WRITE(obj, &selector->lock, Qnil);
     RB_OBJ_WRITE(obj, &selector->lock_holder, Qnil);
@@ -613,29 +612,7 @@ static VALUE NIO_Selector_wakeup(VALUE self)
     }
 
     selector->wakeup_fired = 1;
-#if defined(__GNUC__) || defined(__clang__)
-    if (__atomic_exchange_n(&selector->wakeup_pending, 1, __ATOMIC_ACQ_REL) == 0) {
-        ssize_t r;
-        do {
-            r = write(selector->wakeup_writer, "\0", 1);
-        } while (r < 0 && errno == EINTR);
-
-#if defined(EWOULDBLOCK) && EWOULDBLOCK != EAGAIN
-        if (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
-#else
-        if (r < 0 && errno != EAGAIN) {
-#endif
-            __atomic_store_n(&selector->wakeup_pending, 0, __ATOMIC_RELEASE);
-        }
-    }
-#else
-    {
-        ssize_t r;
-        do {
-            r = write(selector->wakeup_writer, "\0", 1);
-        } while (r < 0 && errno == EINTR);
-    }
-#endif
+    write(selector->wakeup_writer, "\0", 1);
 
     return Qnil;
 }
@@ -707,20 +684,8 @@ static void NIO_Selector_wakeup_callback(struct ev_loop *ev_loop, struct ev_io *
     selector->wakeup_fired = 1;
 
     /* Drain the wakeup pipe, giving us level-triggered behavior */
-    for (;;) {
-        ssize_t r = read(selector->wakeup_reader, buffer, sizeof(buffer));
-        if (r > 0) {
-            continue;
-        }
-        if (r < 0 && errno == EINTR) {
-            continue;
-        }
-        break;
-    }
-
-#if defined(__GNUC__) || defined(__clang__)
-    __atomic_store_n(&selector->wakeup_pending, 0, __ATOMIC_SEQ_CST);
-#endif
+    while (read(selector->wakeup_reader, buffer, 128) > 0)
+        ;
 }
 
 /* libev callback fired whenever a monitor gets an event */
