@@ -1,6 +1,6 @@
 # Releases
 
-## Unreleased
+## v2.8.0
 
 Changes to the C extension:
 
