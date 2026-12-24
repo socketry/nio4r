@@ -299,7 +299,7 @@ RSpec.describe NIO::Selector do
       expect do
         subject.select(1) do
           subject.close
-          raise "example"
+          raise "example" if subject.closed?
         end
       end.to raise_error("example")
 
