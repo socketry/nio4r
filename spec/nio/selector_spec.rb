@@ -274,6 +274,26 @@ RSpec.describe NIO::Selector do
       expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - start).to be >= 0.045
     end
 
+    it "stops waiting if a signal handler closes the selector",
+       if: NIO.engine == "libev" && RUBY_ENGINE == "ruby" && Signal.list.key?("USR1") do
+      selector = subject
+      waiter = Thread.current
+      previous = Signal.trap("USR1") { selector.close }
+
+      begin
+        sender = Thread.new do
+          Thread.pass until waiter.status == "sleep"
+          Process.kill("USR1", Process.pid)
+        end
+
+        expect(Timeout.timeout(3) { selector.select }).to be_nil
+        expect(selector).to be_closed
+      ensure
+        sender.kill.join if sender
+        Signal.trap("USR1", previous)
+      end
+    end
+
     it "keeps the original deadline across repeated thread wakeups" do
       selecting_thread do
         start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -314,7 +334,7 @@ RSpec.describe NIO::Selector do
     end
 
     it "reports a wakeup only when drained after a timeout",
-      if: NIO.engine == "libev" && RUBY_ENGINE == "ruby" && Signal.list.key?("USR1") do
+       if: NIO.engine == "libev" && RUBY_ENGINE == "ruby" && Signal.list.key?("USR1") do
       selector = subject
       waiter = Thread.current
 
