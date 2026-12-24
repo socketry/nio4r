@@ -6,5 +6,5 @@
 # Copyright, 2023, by Tsimnuj Hawj.
 
 module NIO
-  VERSION = "2.7.5"
+  VERSION = "2.8.0"
 end
