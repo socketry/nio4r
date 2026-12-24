@@ -234,6 +234,13 @@ RSpec.describe NIO::Monitor do
   end
 
   describe "#close" do
+    it "is called when the selector deregisters the IO" do
+      expect(monitor).to receive(:close).with(false).and_call_original
+
+      selector.deregister(writer)
+      expect(monitor).to be_closed
+    end
+
     it "closes" do
       expect(monitor).not_to be_closed
       expect(selector.registered?(writer)).to be_truthy

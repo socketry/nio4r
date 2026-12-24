@@ -19,6 +19,7 @@
 #include <fcntl.h>
 
 static VALUE mNIO = Qnil;
+static VALUE cNIO_Monitor = Qnil;
 static VALUE cNIO_Selector = Qnil;
 
 static VALUE sym_epoll = Qnil;
@@ -30,6 +31,7 @@ static VALUE sym_linuxaio = Qnil;
 static VALUE sym_io_uring = Qnil;
 static VALUE sym_unknown = Qnil;
 
+static ID id_close;
 static ID id_inspect;
 
 /* Allocator/deallocator */
@@ -96,6 +98,8 @@ void Init_NIO_Selector(void)
     rb_define_method(cNIO_Selector, "closed?", NIO_Selector_closed, 0);
     rb_define_method(cNIO_Selector, "empty?", NIO_Selector_is_empty, 0);
 
+    cNIO_Monitor = rb_define_class_under(mNIO, "Monitor", rb_cObject);
+
     sym_epoll = ID2SYM(rb_intern("epoll"));
     sym_poll = ID2SYM(rb_intern("poll"));
     sym_kqueue = ID2SYM(rb_intern("kqueue"));
@@ -105,6 +109,7 @@ void Init_NIO_Selector(void)
     sym_io_uring = ID2SYM(rb_intern("io_uring"));
     sym_unknown = ID2SYM(rb_intern("unknown"));
 
+    id_close = rb_intern("close");
     id_inspect = rb_intern("inspect");
 }
 
@@ -389,8 +394,10 @@ static VALUE NIO_Selector_unlock(VALUE self)
 /* Register an IO object with the selector for the given interests */
 static VALUE NIO_Selector_register(VALUE self, VALUE io, VALUE interests)
 {
+    VALUE args[3] = {io, interests, self};
+
     /* The monitor adds itself to the selector */
-    return NIO_Monitor_new_internal(io, interests, self);
+    return rb_class_new_instance(3, args, cNIO_Monitor);
 }
 
 void NIO_Selector_add_monitor(VALUE self, VALUE io, VALUE monitor)
@@ -451,7 +458,7 @@ static VALUE NIO_Selector_deregister_synchronized(VALUE _args)
     monitor = rb_hash_delete(selector->selectables, io);
 
     if (monitor != Qnil) {
-        NIO_Monitor_close_internal(monitor, 0);
+        rb_funcall(monitor, id_close, 1, Qfalse);
     }
 
     return monitor;

@@ -195,19 +195,13 @@ void NIO_Monitor_start(VALUE self, VALUE selector)
     ev_io_start(monitor->selector->ev_loop, &monitor->ev_io);
 }
 
-VALUE NIO_Monitor_new_internal(VALUE io, VALUE interests, VALUE selector_obj)
+static VALUE NIO_Monitor_close(int argc, VALUE *argv, VALUE self)
 {
-    VALUE self = NIO_Monitor_allocate(cNIO_Monitor);
-    NIO_Monitor_initialize(self, io, interests, selector_obj);
-    return self;
-}
-
-void NIO_Monitor_close_internal(VALUE self, int deregister)
-{
-    VALUE selector_obj;
+    VALUE deregister, selector_obj;
     struct NIO_Monitor *monitor;
     TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
 
+    rb_scan_args(argc, argv, "01", &deregister);
     selector_obj = monitor->selector_obj;
 
     if (selector_obj != Qnil) {
@@ -219,19 +213,11 @@ void NIO_Monitor_close_internal(VALUE self, int deregister)
         monitor->selector = 0;
         RB_OBJ_WRITE(self, &monitor->selector_obj, Qnil);
 
-        if (deregister) {
+        /* Default value is true */
+        if (deregister == Qtrue || deregister == Qnil) {
             rb_funcall(selector_obj, id_deregister, 1, monitor->io);
         }
     }
-}
-
-static VALUE NIO_Monitor_close(int argc, VALUE *argv, VALUE self)
-{
-    VALUE deregister;
-
-    rb_scan_args(argc, argv, "01", &deregister);
-    /* Default value is true */
-    NIO_Monitor_close_internal(self, deregister == Qtrue || deregister == Qnil);
 
     return Qnil;
 }

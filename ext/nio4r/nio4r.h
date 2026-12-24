@@ -56,10 +56,6 @@ struct NIO_ByteBuffer {
 
 struct NIO_Selector *NIO_Selector_unwrap(VALUE selector);
 
-/* Internal monitor lifecycle helpers shared with NIO::Selector */
-VALUE NIO_Monitor_new_internal(VALUE io, VALUE interests, VALUE selector_obj);
-void NIO_Monitor_close_internal(VALUE monitor_obj, int deregister);
-
 /* Add a monitor to the selector, which keeps it alive while it's registered */
 void NIO_Selector_add_monitor(VALUE selector, VALUE io, VALUE monitor);
 
