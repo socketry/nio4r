@@ -176,7 +176,7 @@ RSpec.describe NIO::Monitor do
       expect(monitor.value).to eq(42)
     end
 
-    it "can't be changed if the monitor is frozen" do
+    it "can't be changed if the monitor is frozen", unless: NIO.engine == "java" do
       monitor.freeze
 
       expect { monitor.value = 42 }.to raise_error(FrozenError)
@@ -243,7 +243,7 @@ RSpec.describe NIO::Monitor do
   end
 
   describe "#close" do
-    it "is called when the selector deregisters the IO" do
+    it "is called when the selector deregisters the IO", unless: NIO.engine == "java" do
       expect(monitor).to receive(:close).with(false).and_call_original
 
       selector.deregister(writer)

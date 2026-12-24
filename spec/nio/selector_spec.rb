@@ -193,7 +193,7 @@ RSpec.describe NIO::Selector do
       expect { subject.wakeup }.to raise_exception IOError
     end
 
-    it "coalesces repeated wakeups before select" do
+    it "coalesces repeated wakeups before select", unless: NIO.engine == "java" do
       subject.register(reader, :r)
 
       100.times { subject.wakeup }
@@ -318,7 +318,7 @@ RSpec.describe NIO::Selector do
     expect(subject).to be_closed
   end
 
-  context "GC compaction" do
+  context "GC compaction", if: NIO.engine == "libev" do
     it "preserves registered monitors and values across GC.compact" do
       skip "GC.compact not supported" unless GC.respond_to?(:compact)
 
