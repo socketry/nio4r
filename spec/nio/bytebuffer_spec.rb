@@ -17,6 +17,10 @@ RSpec.describe NIO::ByteBuffer do
     it "raises TypeError if given a bogus argument" do
       expect { described_class.new(:symbols_are_bogus) }.to raise_error(TypeError)
     end
+
+    it "raises ArgumentError if the capacity is negative", unless: NIO.engine == "java" do
+      expect { described_class.new(-1) }.to raise_error(ArgumentError)
+    end
   end
 
   describe "#clear" do
