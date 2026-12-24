@@ -10,6 +10,10 @@
 #include "ruby.h"
 #include "ruby/io.h"
 
+#ifndef HAVE_RB_GC_MARK_MOVABLE
+#define rb_gc_mark_movable rb_gc_mark
+#endif
+
 struct NIO_Selector {
     struct ev_loop *ev_loop;
     struct ev_timer timer; /* for timeouts */
@@ -21,6 +25,9 @@ struct NIO_Selector {
     int wakeup_reader, wakeup_writer;
     volatile int wakeup_fired;
 
+    VALUE selectables;
+    VALUE lock;
+    VALUE lock_holder;
     VALUE ready_array;
 };
 
@@ -31,6 +38,10 @@ struct NIO_callback_data {
 
 struct NIO_Monitor {
     VALUE self;
+    VALUE io;
+    VALUE interests_sym;
+    VALUE selector_obj;
+    VALUE value;
     int interests, revents;
     struct ev_io ev_io;
     struct NIO_Selector *selector;

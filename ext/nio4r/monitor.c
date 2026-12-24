@@ -9,13 +9,23 @@
 static VALUE mNIO = Qnil;
 static VALUE cNIO_Monitor = Qnil;
 
+static VALUE sym_r = Qnil;
+static VALUE sym_w = Qnil;
+static VALUE sym_rw = Qnil;
+
+static ID id_deregister;
+static ID id_inspect;
+
 /* Allocator/deallocator */
 static VALUE NIO_Monitor_allocate(VALUE klass);
 static void NIO_Monitor_mark(void *data);
+#ifdef HAVE_RB_GC_MARK_MOVABLE
+static void NIO_Monitor_compact(void *data);
+#endif
 static size_t NIO_Monitor_memsize(const void *data);
 
 /* Methods */
-static VALUE NIO_Monitor_initialize(VALUE self, VALUE selector, VALUE io, VALUE interests);
+static VALUE NIO_Monitor_initialize(VALUE self, VALUE io, VALUE interests, VALUE selector_obj);
 static VALUE NIO_Monitor_close(int argc, VALUE *argv, VALUE self);
 static VALUE NIO_Monitor_is_closed(VALUE self);
 static VALUE NIO_Monitor_io(VALUE self);
@@ -47,7 +57,7 @@ io_descriptor_fallback(VALUE io)
 #endif
 
 /* Monitor control how a channel is being waited for by a monitor */
-void Init_NIO_Monitor()
+void Init_NIO_Monitor(void)
 {
     mNIO = rb_define_module("NIO");
     cNIO_Monitor = rb_define_class_under(mNIO, "Monitor", rb_cObject);
@@ -68,33 +78,63 @@ void Init_NIO_Monitor()
     rb_define_method(cNIO_Monitor, "readable?", NIO_Monitor_is_readable, 0);
     rb_define_method(cNIO_Monitor, "writable?", NIO_Monitor_is_writable, 0);
     rb_define_method(cNIO_Monitor, "writeable?", NIO_Monitor_is_writable, 0);
+
+    sym_r = ID2SYM(rb_intern("r"));
+    sym_w = ID2SYM(rb_intern("w"));
+    sym_rw = ID2SYM(rb_intern("rw"));
+
+    id_deregister = rb_intern("deregister");
+    id_inspect = rb_intern("inspect");
 }
 
 static const rb_data_type_t NIO_Monitor_type = {
-    "NIO::Monitor",
-    {
-        NIO_Monitor_mark,
-        RUBY_TYPED_DEFAULT_FREE,
-        NIO_Monitor_memsize,
+    .wrap_struct_name = "NIO::Monitor",
+    .function = {
+        .dmark = NIO_Monitor_mark,
+        .dfree = RUBY_TYPED_DEFAULT_FREE,
+        .dsize = NIO_Monitor_memsize,
+#ifdef HAVE_RB_GC_MARK_MOVABLE
+        .dcompact = NIO_Monitor_compact,
+#endif
     },
-    0,
-    0,
-    RUBY_TYPED_FREE_IMMEDIATELY | RUBY_TYPED_WB_PROTECTED
+    .flags = RUBY_TYPED_FREE_IMMEDIATELY | RUBY_TYPED_WB_PROTECTED
 };
 
 static VALUE NIO_Monitor_allocate(VALUE klass)
 {
-    struct NIO_Monitor *monitor = (struct NIO_Monitor *)xmalloc(sizeof(struct NIO_Monitor));
-    assert(monitor);
-    *monitor = (struct NIO_Monitor){.self = Qnil};
-    return TypedData_Wrap_Struct(klass, &NIO_Monitor_type, monitor);
+    struct NIO_Monitor *monitor;
+    VALUE obj = TypedData_Make_Struct(klass, struct NIO_Monitor, &NIO_Monitor_type, monitor);
+
+    RB_OBJ_WRITE(obj, &monitor->self, Qnil);
+    RB_OBJ_WRITE(obj, &monitor->io, Qnil);
+    RB_OBJ_WRITE(obj, &monitor->interests_sym, Qnil);
+    RB_OBJ_WRITE(obj, &monitor->selector_obj, Qnil);
+    RB_OBJ_WRITE(obj, &monitor->value, Qnil);
+
+    return obj;
 }
 
 static void NIO_Monitor_mark(void *data)
 {
     struct NIO_Monitor *monitor = (struct NIO_Monitor *)data;
-    rb_gc_mark(monitor->self);
+    rb_gc_mark_movable(monitor->self);
+    rb_gc_mark_movable(monitor->io);
+    rb_gc_mark_movable(monitor->interests_sym);
+    rb_gc_mark_movable(monitor->selector_obj);
+    rb_gc_mark_movable(monitor->value);
 }
+
+#ifdef HAVE_RB_GC_MARK_MOVABLE
+static void NIO_Monitor_compact(void *data)
+{
+    struct NIO_Monitor *monitor = (struct NIO_Monitor *)data;
+    monitor->self = rb_gc_location(monitor->self);
+    monitor->io = rb_gc_location(monitor->io);
+    monitor->interests_sym = rb_gc_location(monitor->interests_sym);
+    monitor->selector_obj = rb_gc_location(monitor->selector_obj);
+    monitor->value = rb_gc_location(monitor->value);
+}
+#endif
 
 static size_t NIO_Monitor_memsize(const void *data)
 {
@@ -105,9 +145,6 @@ static size_t NIO_Monitor_memsize(const void *data)
 static VALUE NIO_Monitor_initialize(VALUE self, VALUE io, VALUE interests, VALUE selector_obj)
 {
     struct NIO_Monitor *monitor;
-    ID interests_id;
-
-    interests_id = SYM2ID(interests);
 
     TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
 
@@ -115,23 +152,24 @@ static VALUE NIO_Monitor_initialize(VALUE self, VALUE io, VALUE interests, VALUE
         rb_raise(rb_eRuntimeError, "monitor is already initialized");
     }
 
-    if (interests_id == rb_intern("r")) {
+    if (interests == sym_r) {
         monitor->interests = EV_READ;
-    } else if (interests_id == rb_intern("w")) {
+    } else if (interests == sym_w) {
         monitor->interests = EV_WRITE;
-    } else if (interests_id == rb_intern("rw")) {
+    } else if (interests == sym_rw) {
         monitor->interests = EV_READ | EV_WRITE;
     } else {
-        rb_raise(rb_eArgError, "invalid event type %s (must be :r, :w, or :rw)", RSTRING_PTR(rb_funcall(interests, rb_intern("inspect"), 0)));
+        Check_Type(interests, T_SYMBOL);
+        rb_raise(rb_eArgError, "invalid event type %s (must be :r, :w, or :rw)", RSTRING_PTR(rb_funcall(interests, id_inspect, 0)));
     }
 
     int descriptor = rb_io_descriptor(rb_convert_type(io, T_FILE, "IO", "to_io"));
     ev_io_init(&monitor->ev_io, NIO_Selector_monitor_callback, descriptor, monitor->interests);
 
-    rb_ivar_set(self, rb_intern("io"), io);
-    rb_ivar_set(self, rb_intern("interests"), interests);
-
     RB_OBJ_WRITE(self, &monitor->self, self);
+    RB_OBJ_WRITE(self, &monitor->io, io);
+    RB_OBJ_WRITE(self, &monitor->interests_sym, interests);
+
     monitor->ev_io.data = (void *)monitor;
 
     /* The event loop refers to the monitor, so it must be registered before it's started */
@@ -147,7 +185,7 @@ void NIO_Monitor_start(VALUE self, VALUE selector)
 
     /* We can safely hang onto this as we also hang onto a reference to the
        object where it originally came from */
-    rb_ivar_set(self, rb_intern("selector"), selector);
+    RB_OBJ_WRITE(self, &monitor->selector_obj, selector);
     monitor->selector = NIO_Selector_unwrap(selector);
 
     ev_io_start(monitor->selector->ev_loop, &monitor->ev_io);
@@ -155,25 +193,25 @@ void NIO_Monitor_start(VALUE self, VALUE selector)
 
 static VALUE NIO_Monitor_close(int argc, VALUE *argv, VALUE self)
 {
-    VALUE deregister, selector;
+    VALUE deregister, selector_obj;
     struct NIO_Monitor *monitor;
     TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
 
     rb_scan_args(argc, argv, "01", &deregister);
-    selector = rb_ivar_get(self, rb_intern("selector"));
+    selector_obj = monitor->selector_obj;
 
-    if (selector != Qnil) {
+    if (selector_obj != Qnil) {
         /* if ev_loop is 0, it means that the loop has been stopped already (see NIO_Selector_shutdown) */
         if (monitor->interests && monitor->selector->ev_loop) {
             ev_io_stop(monitor->selector->ev_loop, &monitor->ev_io);
         }
 
         monitor->selector = 0;
-        rb_ivar_set(self, rb_intern("selector"), Qnil);
+        RB_OBJ_WRITE(self, &monitor->selector_obj, Qnil);
 
         /* Default value is true */
         if (deregister == Qtrue || deregister == Qnil) {
-            rb_funcall(selector, rb_intern("deregister"), 1, rb_ivar_get(self, rb_intern("io")));
+            rb_funcall(selector_obj, id_deregister, 1, monitor->io);
         }
     }
 
@@ -190,60 +228,83 @@ static VALUE NIO_Monitor_is_closed(VALUE self)
 
 static VALUE NIO_Monitor_io(VALUE self)
 {
-    return rb_ivar_get(self, rb_intern("io"));
+    struct NIO_Monitor *monitor;
+    TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
+
+    return monitor->io;
 }
 
 static VALUE NIO_Monitor_interests(VALUE self)
 {
-    return rb_ivar_get(self, rb_intern("interests"));
+    struct NIO_Monitor *monitor;
+    TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
+
+    return monitor->interests_sym;
 }
 
 static VALUE NIO_Monitor_set_interests(VALUE self, VALUE interests)
 {
+    struct NIO_Monitor *monitor;
+    TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
+
     if (NIL_P(interests)) {
         NIO_Monitor_update_interests(self, 0);
     } else {
         NIO_Monitor_update_interests(self, NIO_Monitor_symbol2interest(interests));
     }
 
-    return rb_ivar_get(self, rb_intern("interests"));
+    return monitor->interests_sym;
 }
 
 static VALUE NIO_Monitor_add_interest(VALUE self, VALUE interest)
 {
     struct NIO_Monitor *monitor;
+    int new_interests;
     TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
 
-    interest = monitor->interests | NIO_Monitor_symbol2interest(interest);
-    NIO_Monitor_update_interests(self, (int)interest);
+    new_interests = monitor->interests | NIO_Monitor_symbol2interest(interest);
+    NIO_Monitor_update_interests(self, new_interests);
 
-    return rb_ivar_get(self, rb_intern("interests"));
+    return monitor->interests_sym;
 }
 
 static VALUE NIO_Monitor_remove_interest(VALUE self, VALUE interest)
 {
     struct NIO_Monitor *monitor;
+    int new_interests;
     TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
 
-    interest = monitor->interests & ~NIO_Monitor_symbol2interest(interest);
-    NIO_Monitor_update_interests(self, (int)interest);
+    new_interests = monitor->interests & ~NIO_Monitor_symbol2interest(interest);
+    NIO_Monitor_update_interests(self, new_interests);
 
-    return rb_ivar_get(self, rb_intern("interests"));
+    return monitor->interests_sym;
 }
 
 static VALUE NIO_Monitor_selector(VALUE self)
 {
-    return rb_ivar_get(self, rb_intern("selector"));
+    struct NIO_Monitor *monitor;
+    TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
+
+    return monitor->selector_obj;
 }
 
 static VALUE NIO_Monitor_value(VALUE self)
 {
-    return rb_ivar_get(self, rb_intern("value"));
+    struct NIO_Monitor *monitor;
+    TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
+
+    return monitor->value;
 }
 
 static VALUE NIO_Monitor_set_value(VALUE self, VALUE obj)
 {
-    return rb_ivar_set(self, rb_intern("value"), obj);
+    struct NIO_Monitor *monitor;
+    TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
+
+    rb_check_frozen(self);
+    RB_OBJ_WRITE(self, &monitor->value, obj);
+
+    return obj;
 }
 
 static VALUE NIO_Monitor_readiness(VALUE self)
@@ -252,11 +313,11 @@ static VALUE NIO_Monitor_readiness(VALUE self)
     TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
 
     if ((monitor->revents & (EV_READ | EV_WRITE)) == (EV_READ | EV_WRITE)) {
-        return ID2SYM(rb_intern("rw"));
+        return sym_rw;
     } else if (monitor->revents & EV_READ) {
-        return ID2SYM(rb_intern("r"));
+        return sym_r;
     } else if (monitor->revents & EV_WRITE) {
-        return ID2SYM(rb_intern("w"));
+        return sym_w;
     } else {
         return Qnil;
     }
@@ -290,27 +351,25 @@ static VALUE NIO_Monitor_is_writable(VALUE self)
 
 static int NIO_Monitor_symbol2interest(VALUE interests)
 {
-    ID interests_id;
-    interests_id = SYM2ID(interests);
-
-    if (interests_id == rb_intern("r")) {
+    if (interests == sym_r) {
         return EV_READ;
-    } else if (interests_id == rb_intern("w")) {
+    } else if (interests == sym_w) {
         return EV_WRITE;
-    } else if (interests_id == rb_intern("rw")) {
+    } else if (interests == sym_rw) {
         return EV_READ | EV_WRITE;
     } else {
-        rb_raise(rb_eArgError, "invalid interest type %s (must be :r, :w, or :rw)", RSTRING_PTR(rb_funcall(interests, rb_intern("inspect"), 0)));
+        Check_Type(interests, T_SYMBOL);
+        rb_raise(rb_eArgError, "invalid interest type %s (must be :r, :w, or :rw)", RSTRING_PTR(rb_funcall(interests, id_inspect, 0)));
     }
 }
 
 static void NIO_Monitor_update_interests(VALUE self, int interests)
 {
-    ID interests_id;
+    VALUE interests_sym;
     struct NIO_Monitor *monitor;
     TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
 
-    if (NIO_Monitor_is_closed(self) == Qtrue) {
+    if (monitor->selector == 0) {
         rb_raise(rb_eEOFError, "monitor is closed");
     }
 
@@ -318,24 +377,26 @@ static void NIO_Monitor_update_interests(VALUE self, int interests)
         rb_raise(rb_eIOError, "selector is closed");
     }
 
+    rb_check_frozen(self);
+
     if (interests) {
         switch (interests) {
             case EV_READ:
-                interests_id = rb_intern("r");
+                interests_sym = sym_r;
                 break;
             case EV_WRITE:
-                interests_id = rb_intern("w");
+                interests_sym = sym_w;
                 break;
             case EV_READ | EV_WRITE:
-                interests_id = rb_intern("rw");
+                interests_sym = sym_rw;
                 break;
             default:
                 rb_raise(rb_eRuntimeError, "bogus NIO_Monitor_update_interests! (%d)", interests);
         }
 
-        rb_ivar_set(self, rb_intern("interests"), ID2SYM(interests_id));
+        RB_OBJ_WRITE(self, &monitor->interests_sym, interests_sym);
     } else {
-        rb_ivar_set(self, rb_intern("interests"), Qnil);
+        RB_OBJ_WRITE(self, &monitor->interests_sym, Qnil);
     }
 
     if (monitor->interests != interests) {
