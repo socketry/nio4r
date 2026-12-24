@@ -305,7 +305,9 @@ static VALUE NIO_Monitor_set_value(VALUE self, VALUE obj)
     struct NIO_Monitor *monitor;
     TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
 
+    rb_check_frozen(self);
     RB_OBJ_WRITE(self, &monitor->value, obj);
+
     return obj;
 }
 
@@ -378,6 +380,8 @@ static void NIO_Monitor_update_interests(VALUE self, int interests)
     if (monitor->selector->closed) {
         rb_raise(rb_eIOError, "selector is closed");
     }
+
+    rb_check_frozen(self);
 
     if (interests) {
         switch (interests) {

@@ -176,6 +176,15 @@ RSpec.describe NIO::Monitor do
       expect(monitor.value).to eq(42)
     end
 
+    it "can't be changed if the monitor is frozen" do
+      monitor.freeze
+
+      expect { monitor.value = 42 }.to raise_error(FrozenError)
+      expect { monitor.interests = :r }.to raise_error(FrozenError)
+      expect(monitor.value).to be_nil
+      expect(monitor.interests).to eq(:rw)
+    end
+
     it "preserves stored values across GC.compact" do
       skip "GC.compact not supported" unless GC.respond_to?(:compact)
 
