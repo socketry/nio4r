@@ -160,7 +160,7 @@ public class ByteBuffer extends RubyObject {
             throw context.runtime.newArgumentError("index exceeds limit");
         }
 
-        return context.getRuntime().newFixnum(this.byteBuffer.get(i));
+        return context.getRuntime().newFixnum(this.byteBuffer.get(i) & 0xFF);
     }
 
     @JRubyMethod(name = "<<")
@@ -275,7 +275,7 @@ public class ByteBuffer extends RubyObject {
     @JRubyMethod
     public IRubyObject each(ThreadContext context, Block block) {
         for(int i = 0; i < this.byteBuffer.limit(); i++) {
-            block.call(context, context.getRuntime().newFixnum(this.byteBuffer.get(i)));
+            block.call(context, context.getRuntime().newFixnum(this.byteBuffer.get(i) & 0xFF));
         }
 
         return this;

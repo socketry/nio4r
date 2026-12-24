@@ -300,7 +300,7 @@ static VALUE NIO_ByteBuffer_fetch(VALUE self, VALUE index)
         rb_raise(rb_eArgError, "specified index exceeds limit");
     }
 
-    return INT2NUM(buffer->buffer[i]);
+    return INT2NUM((unsigned char)buffer->buffer[i]);
 }
 
 static VALUE NIO_ByteBuffer_put(VALUE self, VALUE string)
@@ -447,7 +447,7 @@ static VALUE NIO_ByteBuffer_each(VALUE self)
 
     if (rb_block_given_p()) {
         for (i = 0; i < buffer->limit; i++) {
-            rb_yield(INT2NUM(buffer->buffer[i]));
+            rb_yield(INT2NUM((unsigned char)buffer->buffer[i]));
         }
     } else {
         rb_raise(rb_eArgError, "no block given");
