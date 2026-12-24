@@ -412,6 +412,31 @@ RSpec.describe NIO::Selector do
     end
   end
 
+  context "with a nested call to #select", if: NIO.engine == "libev" do
+    let(:pipes) { Array.new(3) { IO.pipe } }
+    let!(:monitors) { pipes.map { |reader, _| subject.register(reader, :r) } }
+
+    before { pipes.each { |_, writer| writer << "ohai" } }
+    after { pipes.flatten.each(&:close) }
+
+    it "keeps yielding monitors after a nested call without a block is interrupted" do
+      selected = []
+
+      subject.select(1) do |monitor|
+        selected << monitor
+        next if selected.size > 1
+
+        begin
+          Timeout.timeout(0.1) { loop { subject.select(1) } }
+        rescue Timeout::Error
+          # Ignore
+        end
+      end
+
+      expect(selected.uniq).to match_array(monitors)
+    end
+  end
+
   context "when closed by the block given to #select", if: NIO.engine == "libev" do
     let(:pipes) { Array.new(3) { IO.pipe } }
     let!(:monitors) { pipes.map { |reader, _| subject.register(reader, :r) } }

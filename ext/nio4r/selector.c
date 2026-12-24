@@ -154,7 +154,7 @@ static VALUE NIO_Selector_allocate(VALUE klass)
     ev_io_init(&selector->wakeup, NIO_Selector_wakeup_callback, selector->wakeup_reader, EV_READ);
     selector->wakeup.data = (void *)selector;
 
-    selector->closed = selector->selecting = selector->running = selector->has_block = 0;
+    selector->closed = selector->selecting = selector->running = 0;
     selector->wakeup_fired = selector->wakeup_pending = selector->ready_count = 0;
     RB_OBJ_WRITE(obj, &selector->selectables, Qnil);
     RB_OBJ_WRITE(obj, &selector->lock, Qnil);
@@ -490,7 +490,7 @@ static VALUE NIO_Selector_select(int argc, VALUE *argv, VALUE self)
 /* Internal implementation of select with the selector lock held */
 static VALUE NIO_Selector_select_synchronized(VALUE _args)
 {
-    int ready, has_block, prev_has_block;
+    int ready;
     VALUE self, ready_array;
     struct NIO_Selector *selector;
 
@@ -503,27 +503,22 @@ static VALUE NIO_Selector_select_synchronized(VALUE _args)
         rb_raise(rb_eIOError, "selector is closed");
     }
 
-    has_block = rb_block_given_p();
-    prev_has_block = selector->has_block;
-    selector->has_block = has_block;
-
-    if (!has_block) {
+    if (!rb_block_given_p()) {
         RB_OBJ_WRITE(self, &selector->ready_array, rb_ary_new());
     }
 
     ready = NIO_Selector_run(selector, args[1]);
-    selector->has_block = prev_has_block;
 
     /* Timeout */
     if (ready < 0) {
-        if (!has_block) {
+        if (!rb_block_given_p()) {
             RB_OBJ_WRITE(self, &selector->ready_array, Qnil);
         }
 
         return Qnil;
     }
 
-    if (has_block) {
+    if (rb_block_given_p()) {
         return INT2NUM(ready);
     } else {
         ready_array = selector->ready_array;
@@ -741,7 +736,7 @@ void NIO_Selector_monitor_callback(struct ev_loop *ev_loop, struct ev_io *io, in
     selector->ready_count++;
     monitor_data->revents = revents;
 
-    if (selector->has_block) {
+    if (rb_block_given_p()) {
         rb_yield(monitor);
     } else {
         assert(selector->ready_array != Qnil);
