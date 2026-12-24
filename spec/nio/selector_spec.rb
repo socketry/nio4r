@@ -237,7 +237,8 @@ RSpec.describe NIO::Selector do
       readable2, writer = IO.pipe
       writer << "ohai"
 
-      unreadable = IO.pipe.first
+      # Keep the writer, as the reader becomes readable if it's garbage collected:
+      unreadable, _writer = IO.pipe
 
       monitor1 = subject.register(readable1, :r)
       monitor2 = subject.register(readable2, :r)

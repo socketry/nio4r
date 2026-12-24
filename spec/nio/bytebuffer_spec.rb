@@ -353,6 +353,8 @@ RSpec.describe NIO::ByteBuffer do
     describe "#read_from" do
       it "reads data into the buffer" do
         client.write(example_string)
+        IO.select([peer], nil, nil, 1)
+
         expect(bytebuffer.read_from(peer)).to eq example_string.length
         bytebuffer.flip
 
