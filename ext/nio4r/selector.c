@@ -25,6 +25,7 @@ static VALUE cNIO_Selector = Qnil;
 static VALUE NIO_Selector_allocate(VALUE klass);
 static void NIO_Selector_mark(void *data);
 static void NIO_Selector_shutdown(struct NIO_Selector *selector);
+static void NIO_Selector_destroy(struct NIO_Selector *selector);
 static void NIO_Selector_free(void *data);
 static size_t NIO_Selector_memsize(const void *data);
 
@@ -129,7 +130,7 @@ static VALUE NIO_Selector_allocate(VALUE klass)
     ev_io_init(&selector->wakeup, NIO_Selector_wakeup_callback, selector->wakeup_reader, EV_READ);
     selector->wakeup.data = (void *)selector;
 
-    selector->closed = selector->selecting = selector->wakeup_fired = selector->ready_count = 0;
+    selector->closed = selector->selecting = selector->running = selector->wakeup_fired = selector->ready_count = 0;
     RB_OBJ_WRITE(obj, &selector->ready_array, Qnil);
     return obj;
 }
@@ -158,6 +159,17 @@ static void NIO_Selector_shutdown(struct NIO_Selector *selector)
         return;
     }
 
+    selector->closed = 1;
+
+    /* If the selector is closed by a block given to #select, the event loop is
+       still being used, so it's destroyed when ev_run returns */
+    if (!selector->running) {
+        NIO_Selector_destroy(selector);
+    }
+}
+
+static void NIO_Selector_destroy(struct NIO_Selector *selector)
+{
     close(selector->wakeup_reader);
     close(selector->wakeup_writer);
 
@@ -165,8 +177,6 @@ static void NIO_Selector_shutdown(struct NIO_Selector *selector)
         ev_loop_destroy(selector->ev_loop);
         selector->ev_loop = 0;
     }
-
-    selector->closed = 1;
 }
 
 /* Ruby finalizer for selector objects */
@@ -474,6 +484,35 @@ static VALUE NIO_Selector_select_synchronized(VALUE _args)
     }
 }
 
+struct NIO_Selector_ev_run_arguments {
+    struct NIO_Selector *selector;
+    int flags;
+};
+
+static VALUE NIO_Selector_ev_run(VALUE _arguments)
+{
+    struct NIO_Selector_ev_run_arguments *arguments = (struct NIO_Selector_ev_run_arguments *)_arguments;
+
+    /* libev is patched to release the GIL when it makes its system call */
+    ev_run(arguments->selector->ev_loop, arguments->flags);
+
+    return Qnil;
+}
+
+static VALUE NIO_Selector_ev_run_ensure(VALUE _arguments)
+{
+    struct NIO_Selector *selector = ((struct NIO_Selector_ev_run_arguments *)_arguments)->selector;
+
+    selector->running--;
+
+    /* The selector was closed while the event loop was running */
+    if (selector->closed && !selector->running) {
+        NIO_Selector_destroy(selector);
+    }
+
+    return Qnil;
+}
+
 static int NIO_Selector_run(struct NIO_Selector *selector, VALUE timeout)
 {
     int ev_run_flags = EVRUN_ONCE;
@@ -498,8 +537,9 @@ static int NIO_Selector_run(struct NIO_Selector *selector, VALUE timeout)
         }
     }
 
-    /* libev is patched to release the GIL when it makes its system call */
-    ev_run(selector->ev_loop, ev_run_flags);
+    struct NIO_Selector_ev_run_arguments arguments = {selector, ev_run_flags};
+    selector->running++;
+    rb_ensure(NIO_Selector_ev_run, (VALUE)&arguments, NIO_Selector_ev_run_ensure, (VALUE)&arguments);
 
     result = selector->ready_count;
     selector->selecting = selector->ready_count = 0;
@@ -595,6 +635,12 @@ void NIO_Selector_monitor_callback(struct ev_loop *ev_loop, struct ev_io *io, in
     assert(monitor_data->interests != 0);
 
     assert(selector != 0);
+
+    /* The selector was closed by the block while handling another monitor */
+    if (selector->closed) {
+        return;
+    }
+
     selector->ready_count++;
     monitor_data->revents = revents;
 

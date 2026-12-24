@@ -314,7 +314,7 @@ static void NIO_Monitor_update_interests(VALUE self, int interests)
         rb_raise(rb_eEOFError, "monitor is closed");
     }
 
-    if (!monitor->selector->ev_loop) {
+    if (monitor->selector->closed) {
         rb_raise(rb_eIOError, "selector is closed");
     }
 
