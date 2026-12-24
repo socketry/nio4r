@@ -67,6 +67,11 @@ RSpec.describe NIO::Selector do
       expect { subject.register(42, :r) }.to raise_exception TypeError
     end
 
+    it "raises ArgumentError if given invalid interests" do
+      expect { subject.register(reader, :derp) }.to raise_exception ArgumentError
+      expect(subject).not_to be_registered(reader)
+    end
+
     it "raises when asked to register after closing" do
       subject.close
       expect { subject.register(reader, :r) }.to raise_exception IOError
