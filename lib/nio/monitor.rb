@@ -27,6 +27,8 @@ module NIO
         end
       end
 
+      raise ArgumentError, "bad interests: #{interests}" unless %i[r w rw].include?(interests)
+
       @io        = io
       @interests = interests
       @selector  = selector
