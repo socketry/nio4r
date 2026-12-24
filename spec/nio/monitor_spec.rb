@@ -117,6 +117,11 @@ RSpec.describe NIO::Monitor do
     it "raises ArgumentError if given a bogus option" do
       expect { monitor.add_interest(:derp) }.to raise_error(ArgumentError)
     end
+
+    it "raises EOFError if the monitor is closed" do
+      monitor.close
+      expect { monitor.add_interest(:r) }.to raise_error(EOFError)
+    end
   end
 
   describe "#remove_interest" do
@@ -145,6 +150,11 @@ RSpec.describe NIO::Monitor do
 
     it "raises ArgumentError if given a bogus option" do
       expect { monitor.add_interest(:derp) }.to raise_error(ArgumentError)
+    end
+
+    it "raises EOFError if the monitor is closed" do
+      monitor.close
+      expect { monitor.remove_interest(:r) }.to raise_error(EOFError)
     end
   end
 
