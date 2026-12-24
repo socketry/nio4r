@@ -63,28 +63,34 @@ to maintain a large codebase.
 
 ## Releases
 
-Bump the version first:
+Releases are prepared as pull requests, then built and published by GitHub Actions using [bake-gem-github](https://github.com/socketry/bake-gem-github). Add release notes under `## Unreleased` in `releases.md`, then from an up-to-date `main` branch:
 
-    bundle exec bake gem:release:version:patch
+``` bash
+$ bundle config set --local with maintenance
+$ bundle install
+$ bundle exec bake gem:github:release:patch # or minor or major
+```
 
-### CRuby
+Merging the pull request publishes both the `ruby` gem and the `java` gem, which is built using JRuby. If publishing is interrupted, re-run the original workflow. It continues using the same gems. See [Recovering Releases](https://socketry.github.io/bake-gem-github/guides/recovering-releases/index) for more details.
 
-    rake clean
-    rake release
+To check the packages locally, build the `ruby` gem using CRuby:
 
-### JRuby
+``` bash
+$ bundle exec bake gem:build signing_key=false
+```
 
-You might need to delete `Gemfile.lock` before trying to `bundle install`.
+Then build the `java` gem using JRuby. You may need to delete `gems.locked` when switching between them:
 
-    # Ensure you have the correct JDK:
-    pacman -Syu jdk-openjdk
-    archlinux-java set java-19-openjdk
-    
-    # Ensure you are using jruby:
-    chruby jruby
-    bundle update
-    
-    # Build the package:
-    rake clean
-    rake compile
-    rake release
+``` bash
+$ bundle install
+$ bundle exec rake compile
+$ mkdir -p pkg
+$ gem build nio4r.gemspec
+$ mv nio4r-*-java.gem pkg/
+```
+
+Finally, compare them using CRuby:
+
+``` bash
+$ bundle exec bake gem:github:release:verify
+```

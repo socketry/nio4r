@@ -11,6 +11,9 @@ group :maintenance, optional: true do
     gem "bake"
     gem "bake-gem"
     gem "bake-modernize"
+
+    # Bundler resolves optional groups on every Ruby, and this requires Ruby 3.3:
+    gem "bake-gem-github", "~> 0.8" if RUBY_VERSION >= "3.3"
   end
 
   gem "rake"

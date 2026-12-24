@@ -1,0 +1,106 @@
+{
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": [
+        "refs/heads/main"
+      ],
+      "exclude": []
+    }
+  },
+  "name": "Gem release checks",
+  "bypass_actors": [
+    {
+      "actor_id": 5,
+      "actor_type": "RepositoryRole",
+      "bypass_mode": "pull_request"
+    }
+  ],
+  "rules": [
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": true,
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [
+          {
+            "context": "ubuntu-latest, 2.6"
+          },
+          {
+            "context": "ubuntu-latest, 2.7"
+          },
+          {
+            "context": "ubuntu-latest, 3.0"
+          },
+          {
+            "context": "ubuntu-latest, 3.1"
+          },
+          {
+            "context": "ubuntu-latest, 3.2"
+          },
+          {
+            "context": "ubuntu-latest, 3.3"
+          },
+          {
+            "context": "ubuntu-latest, 3.4"
+          },
+          {
+            "context": "ubuntu-latest, jruby"
+          },
+          {
+            "context": "ubuntu-latest, truffleruby"
+          },
+          {
+            "context": "macos-latest, 2.6"
+          },
+          {
+            "context": "macos-latest, 2.7"
+          },
+          {
+            "context": "macos-latest, 3.0"
+          },
+          {
+            "context": "macos-latest, 3.1"
+          },
+          {
+            "context": "macos-latest, 3.2"
+          },
+          {
+            "context": "macos-latest, 3.3"
+          },
+          {
+            "context": "macos-latest, 3.4"
+          },
+          {
+            "context": "macos-latest, truffleruby"
+          },
+          {
+            "context": "windows-latest, 2.6"
+          },
+          {
+            "context": "windows-latest, 2.7"
+          },
+          {
+            "context": "windows-latest, 3.0"
+          },
+          {
+            "context": "windows-latest, 3.1"
+          },
+          {
+            "context": "windows-latest, 3.2"
+          },
+          {
+            "context": "windows-latest, 3.3"
+          },
+          {
+            "context": "windows-latest, 3.4"
+          },
+          {
+            "context": "Release validation"
+          }
+        ]
+      }
+    }
+  ]
+}

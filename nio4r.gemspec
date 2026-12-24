@@ -12,11 +12,6 @@ Gem::Specification.new do |spec|
   # rubocop:enable Layout/LineLength
   spec.licenses = ["MIT", "BSD-2-Clause"]
 
-  unless defined? JRUBY_VERSION
-    spec.cert_chain  = ["release.cert"]
-    spec.signing_key = File.expand_path("~/.gem/release.pem")
-  end
-
   spec.homepage = "https://github.com/socketry/nio4r"
 
   spec.metadata = {

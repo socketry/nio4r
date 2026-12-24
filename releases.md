@@ -1,343 +1,354 @@
 # Releases
 
-## 2.7.4
+## Unreleased
 
-* Fix JRuby release.
-* Mark as ractor safe.
+Changes to the C extension:
 
-## 2.7.3
+  - Fix crash when a selector is closed by the block given to `select`, or by a signal handler. The block isn't called for any other monitors after the selector is closed.
+  - Fix crash when using a monitor created by `NIO::Monitor.new`, by registering it with the selector.
+  - Fix crash when changing the interests of a monitor after its selector is closed. This now raises `IOError`.
+  - Fix memory leak when a selector is closed or garbage collected.
+  - `NIO::ByteBuffer.new` raises `ArgumentError` if the capacity is negative.
+  - Fix error message when `NIO::ByteBuffer#read_from` fails, which referred to a write.
 
-* Improve release handling.
+Changes to the pure Ruby implementation:
 
-## 2.7.2
+  - Fix `NIO::ByteBuffer#get` losing data when a buffer is read in several parts.
+  - `NIO::ByteBuffer#<<` measures strings in bytes rather than characters.
+  - `NIO::ByteBuffer#position=` raises `ArgumentError` if the position exceeds the limit.
+  - Add `NIO::ByteBuffer#size`.
+  - `NIO::Monitor#add_interest` and `#remove_interest` raise `EOFError` if the monitor is closed.
 
-* Modernize gem (list all authors, etc).
-* Drop official support for Ruby 2.4.
-* Fix JRuby release version.
+Changes to the JRuby implementation:
 
-## 2.7.1
+  - Round timeouts up to the next millisecond, so that `select` doesn't return too early.
 
-* Fix license specification.
-* Fix JRuby build warnings.
+## v2.7.5
 
-## 2.7.0
+  - Fix specs when `OpenSSL::SSL::SSLContext#set_minmax_proto_version` isn't available.
 
-* Convert NIO objects to TypedData API.
+## v2.7.4
 
-## 2.6.1
+  - Fix JRuby release.
+  - Mark as ractor safe.
 
-* Don't update `io` which is subsequently stored. Retain the original.
+## v2.7.3
 
-## 2.6.0
+  - Improve release handling.
 
-* Fix conversion loses int precision.
-* Avoid direct access to IO internals.
-* Resolve issue loading both nio and nio4r gems.
+## v2.7.2
 
-## 2.5.9 (2023-04-02)
+  - Modernize gem (list all authors, etc).
+  - Drop official support for Ruby 2.4.
+  - Fix JRuby release version.
+
+## v2.7.1
+
+  - Fix license specification.
+  - Fix JRuby build warnings.
+
+## v2.7.0
+
+  - Convert NIO objects to TypedData API.
+
+## v2.6.1
+
+  - Don't update `io` which is subsequently stored. Retain the original.
+
+## v2.6.0
+
+  - Fix conversion loses int precision.
+  - Avoid direct access to IO internals.
+  - Resolve issue loading both nio and nio4r gems.
+
+## v2.5.9 (2023-04-02)
 
 https://github.com/socketry/nio4r/compare/v2.5.8..v2.5.9
 
-## 2.5.8 (2021-08-03)
+## v2.5.8 (2021-08-03)
 
-* [#276](https://github.com/socketry/nio4r/pull/276)
-  Fix missing return statement in function returning non-void (issue [#275](https://github.com/socketry/nio4r/pull/275))
-  ([@ioquatix])
-* Remove `guard-rspec` from development dependencies ([@ioquatix])
+  - [\#276](https://github.com/socketry/nio4r/pull/276)
+    Fix missing return statement in function returning non-void (issue [\#275](https://github.com/socketry/nio4r/pull/275))
+    ([@ioquatix](https://github.com/ioquatix))
+  - Remove `guard-rspec` from development dependencies ([@ioquatix](https://github.com/ioquatix))
 
-## 2.5.7 (2021-03-04)
+## v2.5.7 (2021-03-04)
 
-* [#267](https://github.com/socketry/nio4r/pull/267)
-  Don't try to link universal extension
-  ([@ioquatix])
+  - [\#267](https://github.com/socketry/nio4r/pull/267)
+    Don't try to link universal extension
+    ([@ioquatix](https://github.com/ioquatix))
 
-## 2.5.6 (2021-03-04)
+## v2.5.6 (2021-03-04)
 
-* [#268](https://github.com/socketry/nio4r/pull/268)
-  Prefer kqueue when on OSX >= v10.12.2
-  ([@jcmfernandes])
+  - [\#268](https://github.com/socketry/nio4r/pull/268)
+    Prefer kqueue when on OSX \>= v10.12.2
+    ([@jcmfernandes](https://github.com/jcmfernandes))
 
-## 2.5.5 (2021-02-05)
+## v2.5.5 (2021-02-05)
 
-* [#256](https://github.com/socketry/nio4r/pull/256)
-  Use libev 4.33, featuring experimental `io_uring` support.
-  ([@jcmfernandes])
+  - [\#256](https://github.com/socketry/nio4r/pull/256)
+    Use libev 4.33, featuring experimental `io_uring` support.
+    ([@jcmfernandes](https://github.com/jcmfernandes))
 
-* [#260](https://github.com/socketry/nio4r/pull/260)
-  Workaround for ARM-based macOS Ruby: Use pure Ruby for M1, since the native extension is crashing on M1 (arm64).
-  ([@jasl])
+  - [\#260](https://github.com/socketry/nio4r/pull/260)
+    Workaround for ARM-based macOS Ruby: Use pure Ruby for M1, since the native extension is crashing on M1 (arm64).
+    ([@jasl](https://github.com/jasl))
 
-* [#252](https://github.com/socketry/nio4r/pull/252)
-  JRuby: Fix javac -Xlint warnings
-  ([@headius])
+  - [\#252](https://github.com/socketry/nio4r/pull/252)
+    JRuby: Fix javac -Xlint warnings
+    ([@headius](https://github.com/headius))
 
-## 2.5.4 (2020-09-16)
+## v2.5.4 (2020-09-16)
 
-* [#251](https://github.com/socketry/nio4r/issues/251)
-  Intermittent SEGV during GC.
-  ([@boazsegev])
+  - [\#251](https://github.com/socketry/nio4r/issues/251)
+    Intermittent SEGV during GC.
+    ([@boazsegev](https://github.com/boazsegev))
 
-## 2.5.3 (2020-09-07)
+## v2.5.3 (2020-09-07)
 
-* [#241](https://github.com/socketry/nio4r/issues/241)
-  Possible bug with Ruby >= 2.7.0 and `GC.compact`.
-  ([@boazsegev])
+  - [\#241](https://github.com/socketry/nio4r/issues/241)
+    Possible bug with Ruby \>= 2.7.0 and `GC.compact`.
+    ([@boazsegev](https://github.com/boazsegev))
 
-## 2.5.2 (2019-09-24)
+## v2.5.2 (2019-09-24)
 
-* [#220](https://github.com/socketry/nio4r/issues/220)
-  Update to libev-4.27 & fix assorted warnings.
-  ([@ioquatix])
+  - [\#220](https://github.com/socketry/nio4r/issues/220)
+    Update to libev-4.27 & fix assorted warnings.
+    ([@ioquatix](https://github.com/ioquatix))
 
-* [#225](https://github.com/socketry/nio4r/issues/225)
-  Avoid need for linux headers.
-  ([@ioquatix])
+  - [\#225](https://github.com/socketry/nio4r/issues/225)
+    Avoid need for linux headers.
+    ([@ioquatix](https://github.com/ioquatix))
 
-## 2.4.0 (2019-07-07)
+## v2.4.0 (2019-07-07)
 
-* [#211](https://github.com/socketry/nio4r/pull/211)
-  Enable KQUEUE on macOS 10.14+.
-  ([@ioquatix])
+  - [\#211](https://github.com/socketry/nio4r/pull/211)
+    Enable KQUEUE on macOS 10.14+.
+    ([@ioquatix](https://github.com/ioquatix))
 
-* Bump minimum supported Ruby to 2.3.
-  ([@ioquatix])
+  - Bump minimum supported Ruby to 2.3.
+    ([@ioquatix](https://github.com/ioquatix))
 
-* Assorted fixes for TruffleRuby & JRuby.
-  ([@eregon], [@olleolleolle])
-Possible bug with Ruby >= 2.7.0 and `GC.compact`
-* Update libev to v4.25.
-  ([@ioquatix])
+  - Assorted fixes for TruffleRuby & JRuby.
+    ([@eregon](https://github.com/eregon), [@olleolleolle](https://github.com/olleolleolle))
+    Possible bug with Ruby \>= 2.7.0 and `GC.compact`
 
-* Bind to ephemeral (port 0) for more reliable specs.
-  ([@ioquatix])
+  - Update libev to v4.25.
+    ([@ioquatix](https://github.com/ioquatix))
 
-* Improve handling of SSL sockets and related specs.
-  ([@MSP-Greg])
+  - Bind to ephemeral (port 0) for more reliable specs.
+    ([@ioquatix](https://github.com/ioquatix))
 
-## 2.3.1 (2018-05-03)
+  - Improve handling of SSL sockets and related specs.
+    ([@MSP-Greg](https://github.com/MSP-Greg))
 
-* [#188](https://github.com/socketry/nio4r/pull/188)
-  Fix remove interests
-  ([@ioquatix])
+## v2.3.1 (2018-05-03)
 
-## 2.3.0 (2018-03-15)
+  - [\#188](https://github.com/socketry/nio4r/pull/188)
+    Fix remove interests
+    ([@ioquatix](https://github.com/ioquatix))
 
-* [#183](https://github.com/socketry/nio4r/pull/183)
-  Allow `Monitor#interests` to be nil
-  ([@ioquatix])
+## v2.3.0 (2018-03-15)
 
-## 2.2.0 (2017-12-27)
+  - [\#183](https://github.com/socketry/nio4r/pull/183)
+    Allow `Monitor#interests` to be nil
+    ([@ioquatix](https://github.com/ioquatix))
 
-* [#151](https://github.com/socketry/nio4r/pull/151)
-  `NIO::Selector`: Support for enumerating and configuring backend
-  ([@tarcieri])
+## v2.2.0 (2017-12-27)
 
-* [#153](https://github.com/socketry/nio4r/pull/153)
-  Fix builds on Windows
-  ([@unak])
+  - [\#151](https://github.com/socketry/nio4r/pull/151)
+    `NIO::Selector`: Support for enumerating and configuring backend
+    ([@tarcieri](https://github.com/tarcieri))
 
-* [#157](https://github.com/socketry/nio4r/pull/157)
-  Windows / MinGW test failure - fix spec_helper.rb
-  ([@MSP-Greg])
+  - [\#153](https://github.com/socketry/nio4r/pull/153)
+    Fix builds on Windows
+    ([@unak](https://github.com/unak))
 
-* [#162](https://github.com/socketry/nio4r/pull/162)
-  Don't build the C extension on Windows
-  ([@larskanis])
+  - [\#157](https://github.com/socketry/nio4r/pull/157)
+    Windows / MinGW test failure - fix spec\_helper.rb
+    ([@MSP-Greg](https://github.com/MSP-Greg))
 
-* [#164](https://github.com/socketry/nio4r/pull/164)
-  Fix NIO::ByteBuffer leak
-  ([@HoneyryderChuck])
+  - [\#162](https://github.com/socketry/nio4r/pull/162)
+    Don't build the C extension on Windows
+    ([@larskanis](https://github.com/larskanis))
 
-* [#170](https://github.com/socketry/nio4r/pull/170)
-  Avoid CancelledKeyExceptions on JRuby
-  ([@HoneyryderChuck])
+  - [\#164](https://github.com/socketry/nio4r/pull/164)
+    Fix NIO::ByteBuffer leak
+    ([@HoneyryderChuck](https://github.com/HoneyryderChuck))
 
-* [#177](https://github.com/socketry/nio4r/pull/177)
-  Fix `NIO::ByteBuffer` string conversions on JRuby
-  ([@tarcieri])
+  - [\#170](https://github.com/socketry/nio4r/pull/170)
+    Avoid CancelledKeyExceptions on JRuby
+    ([@HoneyryderChuck](https://github.com/HoneyryderChuck))
 
-* [#179](https://github.com/socketry/nio4r/pull/179)
-  Fix argument error when running on ruby 2.5.0
-  ([@tompng])
+  - [\#177](https://github.com/socketry/nio4r/pull/177)
+    Fix `NIO::ByteBuffer` string conversions on JRuby
+    ([@tarcieri](https://github.com/tarcieri))
 
-* [#180](https://github.com/socketry/nio4r/pull/180)
-  ext/nio4r/extconf.rb: check for port_event_t in port.h (fixes #178)
-  ([@tarcieri])
+  - [\#179](https://github.com/socketry/nio4r/pull/179)
+    Fix argument error when running on ruby 2.5.0
+    ([@tompng](https://github.com/tompng))
 
-## 2.1.0 (2017-05-28)
+  - [\#180](https://github.com/socketry/nio4r/pull/180)
+    ext/nio4r/extconf.rb: check for port\_event\_t in port.h (fixes \#178)
+    ([@tarcieri](https://github.com/tarcieri))
 
-* [#130](https://github.com/socketry/nio4r/pull/130)
-  Add -fno-strict-aliasing flag when compiling C ext.
-  ([@junaruga])
-  
-* [#146](https://github.com/socketry/nio4r/pull/146)
-  Use non-blocking select when a timeout of 0 is given.
-  ([@tarcieri])
+## v2.1.0 (2017-05-28)
 
-* [#147](https://github.com/socketry/nio4r/pull/147)
-  Update to libev 4.24.
-  ([@tarcieri])
+  - [\#130](https://github.com/socketry/nio4r/pull/130)
+    Add -fno-strict-aliasing flag when compiling C ext.
+    ([@junaruga](https://github.com/junaruga))
 
-* [#148](https://github.com/socketry/nio4r/pull/148)
-  Switch to the libev 4 API internally.
-  ([@tarcieri])
+  - [\#146](https://github.com/socketry/nio4r/pull/146)
+    Use non-blocking select when a timeout of 0 is given.
+    ([@tarcieri](https://github.com/tarcieri))
 
-## 2.0.0 (2016-12-28)
+  - [\#147](https://github.com/socketry/nio4r/pull/147)
+    Update to libev 4.24.
+    ([@tarcieri](https://github.com/tarcieri))
 
-* [#53](https://github.com/socketry/nio4r/pull/53)
-  Limit lock scope to prevent recursive locking.
-  ([@johnnyt])
+  - [\#148](https://github.com/socketry/nio4r/pull/148)
+    Switch to the libev 4 API internally.
+    ([@tarcieri](https://github.com/tarcieri))
 
-* [#95](https://github.com/socketry/nio4r/pull/95)
-   NIO::ByteBuffer Google Summer of Code project.
-   ([@UpeksheJay], [@tarcieri])
+## v2.0.0 (2016-12-28)
 
-* [#111](https://github.com/socketry/nio4r/pull/111)
-  NIO::Selector#backend introspection support.
-  ([@tarcieri])
+  - [\#53](https://github.com/socketry/nio4r/pull/53)
+    Limit lock scope to prevent recursive locking.
+    ([@johnnyt](https://github.com/johnnyt))
 
-* [#112](https://github.com/socketry/nio4r/pull/112)
-  Upgrade to libev 4.23.
-  ([@tarcieri])
+  - [\#95](https://github.com/socketry/nio4r/pull/95)
+    NIO::ByteBuffer Google Summer of Code project.
+    ([@UpeksheJay](https://github.com/UpeksheJay), [@tarcieri](https://github.com/tarcieri))
 
-* [#119](https://github.com/socketry/nio4r/pull/119)
-  Disambiguate wakeup vs timeout (fixes #63, #66).
-  ([@tarcieri])
+  - [\#111](https://github.com/socketry/nio4r/pull/111)
+    NIO::Selector\#backend introspection support.
+    ([@tarcieri](https://github.com/tarcieri))
 
-* [#124](https://github.com/socketry/nio4r/pull/124)
-  Monitor interests API improvements.
-  ([@tarcieri])
+  - [\#112](https://github.com/socketry/nio4r/pull/112)
+    Upgrade to libev 4.23.
+    ([@tarcieri](https://github.com/tarcieri))
 
-* Drop Ruby 2.0 and 2.1 support, require Ruby 2.2.2+.
-  ([@tarcieri])
+  - [\#119](https://github.com/socketry/nio4r/pull/119)
+    Disambiguate wakeup vs timeout (fixes \#63, \#66).
+    ([@tarcieri](https://github.com/tarcieri))
 
-## 1.2.1 (2016-01-31)
+  - [\#124](https://github.com/socketry/nio4r/pull/124)
+    Monitor interests API improvements.
+    ([@tarcieri](https://github.com/tarcieri))
 
-* Fix bug in the JRuby backend which cases indefinite blocking when small
-  timeout values are passed to the selector
+  - Drop Ruby 2.0 and 2.1 support, require Ruby 2.2.2+.
+    ([@tarcieri](https://github.com/tarcieri))
 
-## 1.2.0 (2015-12-22)
+## v1.2.1 (2016-01-31)
 
-* Add NIO::Monitor#interests= API for changing interests. Contributed by
-  Upekshe Jayasekera as a Google Summer of Code project.
-* Update to libev 4.22
+  - Fix bug in the JRuby backend which cases indefinite blocking when small
+    timeout values are passed to the selector
 
-## 1.1.1 (2015-07-17)
+## v1.2.0 (2015-12-22)
 
-* Update to libev 4.20
-* Fall back to io.h if unistd.h is not found
-* RSpec updates
-* RuboCop
+  - Add NIO::Monitor\#interests= API for changing interests. Contributed by
+    Upekshe Jayasekera as a Google Summer of Code project.
+  - Update to libev 4.22
 
-## 1.1.0 (2015-01-10)
+## v1.1.1 (2015-07-17)
 
-* Update to libev 4.19
-* Do not call ev_io_stop on monitors if the loop is already closed
+  - Update to libev 4.20
+  - Fall back to io.h if unistd.h is not found
+  - RSpec updates
+  - RuboCop
 
-## 1.0.1 (2014-09-01)
+## v1.1.0 (2015-01-10)
 
-* Fix C compiler warnings
-* Eliminate Ruby warnings about @lock_holder
-* Windows improvements
-* Better support for Ruby 2.1
-* Automatically require 'set'
-* Update to RSpec 3
+  - Update to libev 4.19
+  - Do not call ev\_io\_stop on monitors if the loop is already closed
 
-## 1.0.0 (2014-01-14)
+## v1.0.1 (2014-09-01)
 
-* Have Selector#register obtain the actual IO from a Monitor object
-  because Monitor#initialize might convert it.
-* Drop 1.8 support
+  - Fix C compiler warnings
+  - Eliminate Ruby warnings about @lock\_holder
+  - Windows improvements
+  - Better support for Ruby 2.1
+  - Automatically require 'set'
+  - Update to RSpec 3
 
-## 0.5.0 (2013-08-06)
+## v1.0.0 (2014-01-14)
 
-* Fix segv when attempting to register to a closed selector
-* Fix Windows support on Ruby 2.0.0
-* Upgrade to libev 4.15
+  - Have Selector\#register obtain the actual IO from a Monitor object
+    because Monitor\#initialize might convert it.
+  - Drop 1.8 support
 
-## 0.4.6 (2013-05-27)
+## v0.5.0 (2013-08-06)
 
-* Fix for JRuby on Windows
+  - Fix segv when attempting to register to a closed selector
+  - Fix Windows support on Ruby 2.0.0
+  - Upgrade to libev 4.15
 
-## 0.4.5
+## v0.4.6 (2013-05-27)
 
-* Fix botched gem release
+  - Fix for JRuby on Windows
 
-## 0.4.4
+## v0.4.5
 
-* Fix return values for Selector_synchronize and Selector_unlock
+  - Fix botched gem release
 
-## 0.4.3
+## v0.4.4
 
-* REALLY have thread synchronization when closing selectors ;)
+  - Fix return values for Selector\_synchronize and Selector\_unlock
 
-## 0.4.2
+## v0.4.3
 
-* Attempt to work around packaging problems with bundler-api o_O
+  - REALLY have thread synchronization when closing selectors ;)
 
-## 0.4.1
+## v0.4.2
 
-* Thread synchronization when closing selectors
+  - Attempt to work around packaging problems with bundler-api o\_O
 
-## 0.4.0
+## v0.4.1
 
-* OpenSSL::SSL::SSLSocket support
+  - Thread synchronization when closing selectors
 
-## 0.3.3
+## v0.4.0
 
-* NIO::Selector#select_each removed
-* Remove event buffer
-* Patch GIL unlock directly into libev
-* Re-release since 0.3.2 was botched :(
+  - OpenSSL::SSL::SSLSocket support
 
-## 0.3.1
+## v0.3.3
 
-* Prevent CancelledKeyExceptions on JRuby
+  - NIO::Selector\#select\_each removed
+  - Remove event buffer
+  - Patch GIL unlock directly into libev
+  - Re-release since 0.3.2 was botched :(
 
-## 0.3.0
+## v0.3.1
 
-* NIO::Selector#select now takes a block and behaves like select_each
-* NIO::Selector#select_each is now deprecated and will be removed
-* Closing monitors detaches them from their selector
-* Java extension for JRuby
-* Upgrade to libev 4.11
-* Bugfixes for zero/negative select timeouts
-* Handle OP_CONNECT properly on JRuby
+  - Prevent CancelledKeyExceptions on JRuby
 
-## 0.2.2
+## v0.3.0
 
-* Raise IOError if asked to wake up a closed selector
+  - NIO::Selector\#select now takes a block and behaves like select\_each
+  - NIO::Selector\#select\_each is now deprecated and will be removed
+  - Closing monitors detaches them from their selector
+  - Java extension for JRuby
+  - Upgrade to libev 4.11
+  - Bugfixes for zero/negative select timeouts
+  - Handle OP\_CONNECT properly on JRuby
 
-## 0.2.1
+## v0.2.2
 
-* Implement wakeup mechanism using raw pipes instead of ev_async, since
-  ev_async likes to cause segvs when used across threads (despite claims
-  in the documentation to the contrary)
+  - Raise IOError if asked to wake up a closed selector
 
-## 0.2.0
+## v0.2.1
 
-* NIO::Monitor#readiness API to query readiness, along with #readable? and
-  #writable? helper methods
-* NIO::Selector#select_each API which avoids memory allocations if possible
-* Bugfixes for the JRuby implementation
+  - Implement wakeup mechanism using raw pipes instead of ev\_async, since
+    ev\_async likes to cause segvs when used across threads (despite claims
+    in the documentation to the contrary)
 
-## 0.1.0
+## v0.2.0
 
-* Initial release. Merry Christmas!
+  - NIO::Monitor\#readiness API to query readiness, along with \#readable? and
+    \#writable? helper methods
+  - NIO::Selector\#select\_each API which avoids memory allocations if possible
+  - Bugfixes for the JRuby implementation
 
-[@tarcieri]: https://github.com/tarcieri
-[@johnnyt]: https://github.com/johnnyt
-[@UpeksheJay]: https://github.com/UpeksheJay
-[@junaruga]: https://github.com/junaruga
-[@unak]: https://github.com/unak
-[@MSP-Greg]: https://github.com/MSP-Greg
-[@larskanis]: https://github.com/larskanis
-[@HoneyryderChuck]: https://github.com/HoneyryderChuck
-[@tompng]: https://github.com/tompng
-[@ioquatix]: https://github.com/ioquatix
-[@eregon]: https://github.com/eregon
-[@olleolleolle]: https://github.com/olleolleolle
-[@boazsegev]: https://github.com/boazsegev
-[@headius]: https://github.com/headius
-[@jasl]: https://github.com/jasl
-[@jcmfernandes]: https://github.com/jcmfernandes
+## v0.1.0
+
+  - Initial release. Merry Christmas\!

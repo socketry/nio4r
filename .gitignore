@@ -1,5 +1,6 @@
 /.bundle/
 /pkg/
+/vendor/bundle/
 /gems.locked
 /.covered.db
 /external
