@@ -22,6 +22,7 @@ struct NIO_Selector {
 
     int ready_count;
     int closed, selecting, has_block;
+    int running; /* The number of (nested) calls to ev_run */
     int wakeup_reader, wakeup_writer;
     volatile int wakeup_fired;
     volatile int wakeup_pending;
@@ -56,8 +57,14 @@ struct NIO_ByteBuffer {
 struct NIO_Selector *NIO_Selector_unwrap(VALUE selector);
 
 /* Internal monitor lifecycle helpers shared with NIO::Selector */
-VALUE NIO_Monitor_new_internal(VALUE io, VALUE interests, VALUE selector_obj, struct NIO_Selector *selector);
+VALUE NIO_Monitor_new_internal(VALUE io, VALUE interests, VALUE selector_obj);
 void NIO_Monitor_close_internal(VALUE monitor_obj, int deregister);
+
+/* Add a monitor to the selector, which keeps it alive while it's registered */
+void NIO_Selector_add_monitor(VALUE selector, VALUE io, VALUE monitor);
+
+/* Start watching for events. The monitor must already be kept alive by the selector */
+void NIO_Monitor_start(VALUE monitor, VALUE selector);
 
 /* Thunk between libev callbacks in NIO::Monitors and NIO::Selectors */
 void NIO_Selector_monitor_callback(struct ev_loop *ev_loop, struct ev_io *io, int revents);

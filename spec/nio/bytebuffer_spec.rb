@@ -17,6 +17,10 @@ RSpec.describe NIO::ByteBuffer do
     it "raises TypeError if given a bogus argument" do
       expect { described_class.new(:symbols_are_bogus) }.to raise_error(TypeError)
     end
+
+    it "raises ArgumentError if the capacity is negative", unless: NIO.engine == "java" do
+      expect { described_class.new(-1) }.to raise_error(ArgumentError)
+    end
   end
 
   describe "#clear" do
@@ -49,6 +53,9 @@ RSpec.describe NIO::ByteBuffer do
 
     it "raises ArgumentError if the specified position exceeds the limit" do
       expect { bytebuffer.position = capacity + 1 }.to raise_error(ArgumentError)
+
+      bytebuffer.limit = capacity / 2
+      expect { bytebuffer.position = capacity }.to raise_error(ArgumentError)
     end
   end
 
@@ -108,6 +115,12 @@ RSpec.describe NIO::ByteBuffer do
     end
   end
 
+  describe "#size" do
+    it "is the same as the capacity" do
+      expect(bytebuffer.size).to eq capacity
+    end
+  end
+
   describe "#remaining" do
     it "calculates the number of bytes remaining" do
       expect(bytebuffer.remaining).to eq capacity
@@ -128,6 +141,15 @@ RSpec.describe NIO::ByteBuffer do
   end
 
   describe "#get" do
+    it "gets data starting from the current position" do
+      bytebuffer << "abcdef"
+      bytebuffer.flip
+
+      expect(bytebuffer.get(2)).to eq "ab"
+      expect(bytebuffer.get(2)).to eq "cd"
+      expect(bytebuffer.get).to eq "ef"
+    end
+
     it "reads all remaining data if no length is given" do
       bytebuffer << example_string
       bytebuffer.flip
@@ -179,6 +201,14 @@ RSpec.describe NIO::ByteBuffer do
   end
 
   describe "#<<" do
+    it "measures strings in bytes" do
+      bytebuffer << "\u00e9"
+      expect(bytebuffer.position).to eq 2
+
+      bytebuffer.limit = 3
+      expect { bytebuffer << "\u00e9" }.to raise_error(NIO::ByteBuffer::OverflowError)
+    end
+
     it "adds strings to the buffer" do
       bytebuffer << example_string
       expect(bytebuffer.position).to eq example_string.length
@@ -323,6 +353,8 @@ RSpec.describe NIO::ByteBuffer do
     describe "#read_from" do
       it "reads data into the buffer" do
         client.write(example_string)
+        IO.select([peer], nil, nil, 1)
+
         expect(bytebuffer.read_from(peer)).to eq example_string.length
         bytebuffer.flip
 
@@ -333,6 +365,12 @@ RSpec.describe NIO::ByteBuffer do
         client.write(example_string)
         bytebuffer << "X" * capacity
         expect { bytebuffer.read_from(peer) }.to raise_error(NIO::ByteBuffer::OverflowError)
+      end
+
+      it "raises an error which refers to the read", if: NIO.engine == "libev" do
+        IO.pipe do |_, writer|
+          expect { bytebuffer.read_from(writer) }.to raise_error(Errno::EBADF, /read/)
+        end
       end
 
       it "returns 0 if no data is available" do

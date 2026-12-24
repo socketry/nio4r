@@ -144,6 +144,20 @@ RSpec.describe NIO::Selector do
       expect(Time.now - started_at).to be_within(select_precision).of(timeout)
     end
 
+    it "waits instead of returning immediately for sub-millisecond timeouts" do
+      subject.register(reader, :r)
+
+      sub_ms_timeout = 0.0005
+      iterations = 20
+      started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      iterations.times do
+        expect(subject.select(sub_ms_timeout)).to be_nil
+      end
+      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
+
+      expect(elapsed).to be >= (sub_ms_timeout * iterations) / 2
+    end
+
     it "raises ArgumentError if given a negative timeout" do
       subject.register(reader, :r)
 
@@ -260,7 +274,8 @@ RSpec.describe NIO::Selector do
       readable2, writer = IO.pipe
       writer << "ohai"
 
-      unreadable = IO.pipe.first
+      # Keep the writer, as the reader becomes readable if it's garbage collected:
+      unreadable, _writer = IO.pipe
 
       monitor1 = subject.register(readable1, :r)
       monitor2 = subject.register(readable2, :r)
@@ -394,6 +409,49 @@ RSpec.describe NIO::Selector do
         result = ractor.respond_to?(:value) ? ractor.value : ractor.take
         expect(result).to eq(["ractor-ok", "hi", true, true])
       end
+    end
+  end
+
+  context "when closed by the block given to #select", if: NIO.engine == "libev" do
+    let(:pipes) { Array.new(3) { IO.pipe } }
+    let!(:monitors) { pipes.map { |reader, _| subject.register(reader, :r) } }
+
+    before { pipes.each { |_, writer| writer << "ohai" } }
+    after { pipes.flatten.each(&:close) }
+
+    it "stops selecting monitors" do
+      selected = []
+
+      ready = subject.select(1) do |monitor|
+        selected << monitor
+        subject.close
+        expect(subject).to be_closed
+        expect { monitor.interests = :w }.to raise_error(IOError)
+      end
+
+      expect(ready).to eq(1)
+      expect(selected.size).to eq(1)
+      expect { subject.select(0) }.to raise_error(IOError)
+      monitors.each(&:close)
+    end
+
+    it "can be closed by a nested call to #select" do
+      subject.select(1) do
+        subject.select(0) { subject.close } unless subject.closed?
+      end
+
+      expect(subject).to be_closed
+    end
+
+    it "can raise an exception after closing the selector" do
+      expect do
+        subject.select(1) do
+          subject.close
+          raise "example"
+        end
+      end.to raise_error("example")
+
+      expect(subject).to be_closed
     end
   end
 end

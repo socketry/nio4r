@@ -28,6 +28,43 @@ RSpec.describe NIO::Monitor do
   after  { writer.close }
   after  { selector.close }
 
+  # The event loop refers to monitors directly, so they must be registered with the selector.
+  describe ".new", if: NIO.engine == "libev" do
+    it "registers the monitor with the selector" do
+      monitor = described_class.new(writer, :w, selector)
+      expect(selector).to be_registered(writer)
+      expect(selector.select(1)).to eq([monitor])
+
+      monitor.close
+      expect(selector).to be_empty
+    end
+
+    it "isn't garbage collected while it's registered" do
+      # Avoid leaving a reference to the monitor on the stack:
+      Thread.new { described_class.new(writer, :w, selector).value = :example }.join
+      Array.new(100) { Object.new }
+      GC.start
+
+      expect(selector.select(1).map(&:value)).to eq([:example])
+    end
+
+    it "raises ArgumentError if the IO is already registered" do
+      monitor
+      expect { described_class.new(writer, :r, selector) }.to raise_error(ArgumentError)
+      expect(selector.select(1)).to eq([monitor])
+    end
+
+    it "raises IOError if the selector is closed" do
+      selector.close
+      expect { described_class.new(writer, :r, selector) }.to raise_error(IOError, "selector is closed")
+    end
+
+    it "can't be initialized again" do
+      expect { monitor.send(:initialize, writer, :r, selector) }.to raise_error(RuntimeError)
+      expect(monitor.interests).to eq(:rw)
+    end
+  end
+
   describe "#interests" do
     it "knows its interests" do
       expect(peer.interests).to eq(:r)
@@ -52,6 +89,12 @@ RSpec.describe NIO::Monitor do
       monitor.close
       expect { monitor.interests = :rw }.to raise_error(EOFError)
     end
+
+    it "raises IOError if interests are changed after the selector is closed", if: NIO.engine == "libev" do
+      monitor
+      selector.close
+      expect { monitor.interests = :r }.to raise_error(IOError, "selector is closed")
+    end
   end
 
   describe "#add_interest" do
@@ -73,6 +116,11 @@ RSpec.describe NIO::Monitor do
 
     it "raises ArgumentError if given a bogus option" do
       expect { monitor.add_interest(:derp) }.to raise_error(ArgumentError)
+    end
+
+    it "raises EOFError if the monitor is closed" do
+      monitor.close
+      expect { monitor.add_interest(:r) }.to raise_error(EOFError)
     end
   end
 
@@ -102,6 +150,11 @@ RSpec.describe NIO::Monitor do
 
     it "raises ArgumentError if given a bogus option" do
       expect { monitor.add_interest(:derp) }.to raise_error(ArgumentError)
+    end
+
+    it "raises EOFError if the monitor is closed" do
+      monitor.close
+      expect { monitor.remove_interest(:r) }.to raise_error(EOFError)
     end
   end
 

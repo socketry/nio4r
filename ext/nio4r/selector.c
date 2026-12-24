@@ -39,6 +39,7 @@ static void NIO_Selector_mark(void *data);
 static void NIO_Selector_compact(void *data);
 #endif
 static void NIO_Selector_shutdown(struct NIO_Selector *selector);
+static void NIO_Selector_destroy(struct NIO_Selector *selector);
 static void NIO_Selector_free(void *data);
 static size_t NIO_Selector_memsize(const void *data);
 
@@ -60,7 +61,7 @@ static VALUE NIO_Selector_is_empty(VALUE self);
 /* Internal functions */
 static VALUE NIO_Selector_synchronize(VALUE self, VALUE (*func)(VALUE arg), VALUE arg);
 static VALUE NIO_Selector_unlock(VALUE lock);
-static VALUE NIO_Selector_register_synchronized(VALUE arg);
+static VALUE NIO_Selector_add_monitor_synchronized(VALUE arg);
 static VALUE NIO_Selector_deregister_synchronized(VALUE arg);
 static VALUE NIO_Selector_select_synchronized(VALUE arg);
 static VALUE NIO_Selector_close_synchronized(VALUE arg);
@@ -153,7 +154,7 @@ static VALUE NIO_Selector_allocate(VALUE klass)
     ev_io_init(&selector->wakeup, NIO_Selector_wakeup_callback, selector->wakeup_reader, EV_READ);
     selector->wakeup.data = (void *)selector;
 
-    selector->closed = selector->selecting = selector->has_block = 0;
+    selector->closed = selector->selecting = selector->running = selector->has_block = 0;
     selector->wakeup_fired = selector->wakeup_pending = selector->ready_count = 0;
     RB_OBJ_WRITE(obj, &selector->selectables, Qnil);
     RB_OBJ_WRITE(obj, &selector->lock, Qnil);
@@ -197,6 +198,17 @@ static void NIO_Selector_shutdown(struct NIO_Selector *selector)
         return;
     }
 
+    selector->closed = 1;
+
+    /* If the selector is closed by a block given to #select, the event loop is
+       still being used, so it's destroyed when ev_run returns */
+    if (!selector->running) {
+        NIO_Selector_destroy(selector);
+    }
+}
+
+static void NIO_Selector_destroy(struct NIO_Selector *selector)
+{
     close(selector->wakeup_reader);
     close(selector->wakeup_writer);
 
@@ -204,8 +216,6 @@ static void NIO_Selector_shutdown(struct NIO_Selector *selector)
         ev_loop_destroy(selector->ev_loop);
         selector->ev_loop = 0;
     }
-
-    selector->closed = 1;
 }
 
 /* Ruby finalizer for selector objects */
@@ -379,20 +389,31 @@ static VALUE NIO_Selector_unlock(VALUE self)
 /* Register an IO object with the selector for the given interests */
 static VALUE NIO_Selector_register(VALUE self, VALUE io, VALUE interests)
 {
-    VALUE args[3] = {self, io, interests};
-    return NIO_Selector_synchronize(self, NIO_Selector_register_synchronized, (VALUE)args);
+    /* The monitor adds itself to the selector */
+    return NIO_Monitor_new_internal(io, interests, self);
 }
 
-/* Internal implementation of register after acquiring mutex */
-static VALUE NIO_Selector_register_synchronized(VALUE _args)
+void NIO_Selector_add_monitor(VALUE self, VALUE io, VALUE monitor)
 {
-    VALUE self, io, interests, monitor;
+    VALUE args[3] = {self, io, monitor};
+
+    if (NIO_Selector_unwrap(self)->lock == Qnil) {
+        rb_raise(rb_eIOError, "selector is not initialized");
+    }
+
+    NIO_Selector_synchronize(self, NIO_Selector_add_monitor_synchronized, (VALUE)args);
+}
+
+/* Internal implementation of add_monitor after acquiring mutex */
+static VALUE NIO_Selector_add_monitor_synchronized(VALUE _args)
+{
+    VALUE self, io, monitor;
     struct NIO_Selector *selector;
 
     VALUE *args = (VALUE *)_args;
     self = args[0];
     io = args[1];
-    interests = args[2];
+    monitor = args[2];
 
     TypedData_Get_Struct(self, struct NIO_Selector, &NIO_Selector_type, selector);
     if (selector->closed) {
@@ -403,11 +424,10 @@ static VALUE NIO_Selector_register_synchronized(VALUE _args)
         rb_raise(rb_eArgError, "this IO is already registered with selector");
     }
 
-    /* Create a new NIO::Monitor */
-    monitor = NIO_Monitor_new_internal(io, interests, self, selector);
     rb_hash_aset(selector->selectables, io, monitor);
+    NIO_Monitor_start(monitor, self);
 
-    return monitor;
+    return Qnil;
 }
 
 /* Deregister an IO object from the selector */
@@ -512,6 +532,35 @@ static VALUE NIO_Selector_select_synchronized(VALUE _args)
     }
 }
 
+struct NIO_Selector_ev_run_arguments {
+    struct NIO_Selector *selector;
+    int flags;
+};
+
+static VALUE NIO_Selector_ev_run(VALUE _arguments)
+{
+    struct NIO_Selector_ev_run_arguments *arguments = (struct NIO_Selector_ev_run_arguments *)_arguments;
+
+    /* libev is patched to release the GIL when it makes its system call */
+    ev_run(arguments->selector->ev_loop, arguments->flags);
+
+    return Qnil;
+}
+
+static VALUE NIO_Selector_ev_run_ensure(VALUE _arguments)
+{
+    struct NIO_Selector *selector = ((struct NIO_Selector_ev_run_arguments *)_arguments)->selector;
+
+    selector->running--;
+
+    /* The selector was closed while the event loop was running */
+    if (selector->closed && !selector->running) {
+        NIO_Selector_destroy(selector);
+    }
+
+    return Qnil;
+}
+
 static int NIO_Selector_run(struct NIO_Selector *selector, VALUE timeout)
 {
     int ev_run_flags = EVRUN_ONCE;
@@ -536,8 +585,9 @@ static int NIO_Selector_run(struct NIO_Selector *selector, VALUE timeout)
         }
     }
 
-    /* libev is patched to release the GIL when it makes its system call */
-    ev_run(selector->ev_loop, ev_run_flags);
+    struct NIO_Selector_ev_run_arguments arguments = {selector, ev_run_flags};
+    selector->running++;
+    rb_ensure(NIO_Selector_ev_run, (VALUE)&arguments, NIO_Selector_ev_run_ensure, (VALUE)&arguments);
 
     result = selector->ready_count;
     selector->selecting = selector->ready_count = 0;
@@ -682,6 +732,12 @@ void NIO_Selector_monitor_callback(struct ev_loop *ev_loop, struct ev_io *io, in
     assert(monitor_data->interests != 0);
 
     assert(selector != 0);
+
+    /* The selector was closed by the block while handling another monitor */
+    if (selector->closed) {
+        return;
+    }
+
     selector->ready_count++;
     monitor_data->revents = revents;
 

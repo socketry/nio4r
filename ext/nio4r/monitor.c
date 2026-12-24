@@ -41,7 +41,6 @@ static VALUE NIO_Monitor_set_value(VALUE self, VALUE obj);
 static VALUE NIO_Monitor_readiness(VALUE self);
 
 /* Internal C functions */
-static void NIO_Monitor_setup(VALUE self, struct NIO_Monitor *monitor, VALUE io, VALUE interests, VALUE selector_obj, struct NIO_Selector *selector);
 static int NIO_Monitor_symbol2interest(VALUE interests);
 static void NIO_Monitor_update_interests(VALUE self, int interests);
 
@@ -143,22 +142,24 @@ static size_t NIO_Monitor_memsize(const void *data)
     return sizeof(*monitor);
 }
 
-static void NIO_Monitor_setup(VALUE self, struct NIO_Monitor *monitor, VALUE io, VALUE interests, VALUE selector_obj, struct NIO_Selector *selector)
+static VALUE NIO_Monitor_initialize(VALUE self, VALUE io, VALUE interests, VALUE selector_obj)
 {
-    int ev_interests;
+    struct NIO_Monitor *monitor;
     VALUE io_obj;
     int descriptor;
 
-    if (monitor->selector) {
+    TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
+
+    if (monitor->self != Qnil) {
         rb_raise(rb_eRuntimeError, "monitor is already initialized");
     }
 
     if (interests == sym_r) {
-        ev_interests = EV_READ;
+        monitor->interests = EV_READ;
     } else if (interests == sym_w) {
-        ev_interests = EV_WRITE;
+        monitor->interests = EV_WRITE;
     } else if (interests == sym_rw) {
-        ev_interests = EV_READ | EV_WRITE;
+        monitor->interests = EV_READ | EV_WRITE;
     } else {
         Check_Type(interests, T_SYMBOL);
         rb_raise(rb_eArgError, "invalid event type %s (must be :r, :w, or :rw)", RSTRING_PTR(rb_funcall(interests, id_inspect, 0)));
@@ -167,56 +168,38 @@ static void NIO_Monitor_setup(VALUE self, struct NIO_Monitor *monitor, VALUE io,
     io_obj = RB_TYPE_P(io, T_FILE) ? io : rb_convert_type(io, T_FILE, "IO", "to_io");
     descriptor = rb_io_descriptor(io_obj);
 
-    if (!selector) {
-        selector = NIO_Selector_unwrap(selector_obj);
-    }
-
-    if (selector->closed || !selector->ev_loop) {
-        rb_raise(rb_eIOError, "selector is closed");
-    }
-
-    monitor->interests = ev_interests;
     ev_io_init(&monitor->ev_io, NIO_Selector_monitor_callback, descriptor, monitor->interests);
 
     RB_OBJ_WRITE(self, &monitor->self, self);
     RB_OBJ_WRITE(self, &monitor->io, io);
     RB_OBJ_WRITE(self, &monitor->interests_sym, interests);
-    RB_OBJ_WRITE(self, &monitor->selector_obj, selector_obj);
 
     monitor->ev_io.data = (void *)monitor;
 
-    /* We can safely hang onto this as we also hang onto a reference to the
-       object where it originally came from */
-    monitor->selector = selector;
-
-    if (monitor->interests) {
-        ev_io_start(selector->ev_loop, &monitor->ev_io);
-    }
-}
-
-VALUE NIO_Monitor_new_internal(VALUE io, VALUE interests, VALUE selector_obj, struct NIO_Selector *selector)
-{
-    struct NIO_Monitor *monitor;
-    VALUE self = TypedData_Make_Struct(cNIO_Monitor, struct NIO_Monitor, &NIO_Monitor_type, monitor);
-
-    RB_OBJ_WRITE(self, &monitor->self, Qnil);
-    RB_OBJ_WRITE(self, &monitor->io, Qnil);
-    RB_OBJ_WRITE(self, &monitor->interests_sym, Qnil);
-    RB_OBJ_WRITE(self, &monitor->selector_obj, Qnil);
-    RB_OBJ_WRITE(self, &monitor->value, Qnil);
-
-    NIO_Monitor_setup(self, monitor, io, interests, selector_obj, selector);
-    return self;
-}
-
-static VALUE NIO_Monitor_initialize(VALUE self, VALUE io, VALUE interests, VALUE selector_obj)
-{
-    struct NIO_Monitor *monitor;
-
-    TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
-    NIO_Monitor_setup(self, monitor, io, interests, selector_obj, NULL);
+    /* The event loop refers to the monitor, so it must be registered before it's started */
+    NIO_Selector_add_monitor(selector_obj, io, self);
 
     return Qnil;
+}
+
+void NIO_Monitor_start(VALUE self, VALUE selector)
+{
+    struct NIO_Monitor *monitor;
+    TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
+
+    /* We can safely hang onto this as we also hang onto a reference to the
+       object where it originally came from */
+    RB_OBJ_WRITE(self, &monitor->selector_obj, selector);
+    monitor->selector = NIO_Selector_unwrap(selector);
+
+    ev_io_start(monitor->selector->ev_loop, &monitor->ev_io);
+}
+
+VALUE NIO_Monitor_new_internal(VALUE io, VALUE interests, VALUE selector_obj)
+{
+    VALUE self = NIO_Monitor_allocate(cNIO_Monitor);
+    NIO_Monitor_initialize(self, io, interests, selector_obj);
+    return self;
 }
 
 void NIO_Monitor_close_internal(VALUE self, int deregister)
@@ -404,6 +387,10 @@ static void NIO_Monitor_update_interests(VALUE self, int interests)
 
     if (monitor->selector == 0) {
         rb_raise(rb_eEOFError, "monitor is closed");
+    }
+
+    if (monitor->selector->closed) {
+        rb_raise(rb_eIOError, "selector is closed");
     }
 
     if (interests) {
