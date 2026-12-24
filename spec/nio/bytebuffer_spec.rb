@@ -49,6 +49,9 @@ RSpec.describe NIO::ByteBuffer do
 
     it "raises ArgumentError if the specified position exceeds the limit" do
       expect { bytebuffer.position = capacity + 1 }.to raise_error(ArgumentError)
+
+      bytebuffer.limit = capacity / 2
+      expect { bytebuffer.position = capacity }.to raise_error(ArgumentError)
     end
   end
 
@@ -108,6 +111,12 @@ RSpec.describe NIO::ByteBuffer do
     end
   end
 
+  describe "#size" do
+    it "is the same as the capacity" do
+      expect(bytebuffer.size).to eq capacity
+    end
+  end
+
   describe "#remaining" do
     it "calculates the number of bytes remaining" do
       expect(bytebuffer.remaining).to eq capacity
@@ -128,6 +137,15 @@ RSpec.describe NIO::ByteBuffer do
   end
 
   describe "#get" do
+    it "gets data starting from the current position" do
+      bytebuffer << "abcdef"
+      bytebuffer.flip
+
+      expect(bytebuffer.get(2)).to eq "ab"
+      expect(bytebuffer.get(2)).to eq "cd"
+      expect(bytebuffer.get).to eq "ef"
+    end
+
     it "reads all remaining data if no length is given" do
       bytebuffer << example_string
       bytebuffer.flip
@@ -179,6 +197,14 @@ RSpec.describe NIO::ByteBuffer do
   end
 
   describe "#<<" do
+    it "measures strings in bytes" do
+      bytebuffer << "\u00e9"
+      expect(bytebuffer.position).to eq 2
+
+      bytebuffer.limit = 3
+      expect { bytebuffer << "\u00e9" }.to raise_error(NIO::ByteBuffer::OverflowError)
+    end
+
     it "adds strings to the buffer" do
       bytebuffer << example_string
       expect(bytebuffer.position).to eq example_string.length
