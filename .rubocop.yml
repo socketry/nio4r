@@ -40,6 +40,11 @@ Lint/StructNewOverride:
 Lint/SuppressedException:
   Enabled: false
 
+# `Selector#select` with a block isn't a loop:
+Lint/UnreachableLoop:
+  AllowedPatterns:
+    - select
+
 Lint/UselessAssignment:
   Enabled: false
 
