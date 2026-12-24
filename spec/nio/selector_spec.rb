@@ -435,4 +435,47 @@ RSpec.describe NIO::Selector do
     subject.close
     expect(subject).to be_closed
   end
+
+  context "when closed by the block given to #select", if: NIO.engine == "libev" do
+    let(:pipes) { Array.new(3) { IO.pipe } }
+    let!(:monitors) { pipes.map { |reader, _| subject.register(reader, :r) } }
+
+    before { pipes.each { |_, writer| writer << "ohai" } }
+    after { pipes.flatten.each(&:close) }
+
+    it "stops selecting monitors" do
+      selected = []
+
+      ready = subject.select(1) do |monitor|
+        selected << monitor
+        subject.close
+        expect(subject).to be_closed
+        expect { monitor.interests = :w }.to raise_error(IOError)
+      end
+
+      expect(ready).to eq(1)
+      expect(selected.size).to eq(1)
+      expect { subject.select(0) }.to raise_error(IOError)
+      monitors.each(&:close)
+    end
+
+    it "can be closed by a nested call to #select" do
+      subject.select(1) do
+        subject.select(0) { subject.close } unless subject.closed?
+      end
+
+      expect(subject).to be_closed
+    end
+
+    it "can raise an exception after closing the selector" do
+      expect do
+        subject.select(1) do
+          subject.close
+          raise "example"
+        end
+      end.to raise_error("example")
+
+      expect(subject).to be_closed
+    end
+  end
 end

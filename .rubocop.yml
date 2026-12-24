@@ -1,6 +1,10 @@
 AllCops:
-  TargetRubyVersion: 2.4
+  TargetRubyVersion: 2.6
   DisplayCopNames: true
+  NewCops: disable
+
+Bundler/GemFilename:
+  EnforcedStyle: gems.rb
 
 Layout/HashAlignment:
   Enabled: false
@@ -24,9 +28,6 @@ Style/UnpackFirst:
 # Lint
 #
 
-Lint/SuppressedException:
-  Enabled: false
-
 Lint/Loop:
   Enabled: false
 
@@ -35,12 +36,19 @@ Lint/RaiseException:
 
 Lint/StructNewOverride:
   Enabled: false
+
+Lint/SuppressedException:
+  Enabled: false
+
+Lint/UselessAssignment:
+  Enabled: false
+
 #
 # Metrics
 #
 
 Metrics/AbcSize:
-  Max: 35
+  Max: 40
 
 Metrics/BlockLength:
   Max: 128
@@ -49,21 +57,34 @@ Metrics/BlockLength:
 Metrics/ClassLength:
   Max: 128
 
+Metrics/CyclomaticComplexity:
+  Max: 15
+
 Metrics/MethodLength:
   CountComments: false
   Max: 50
-
-Metrics/CyclomaticComplexity:
-  Max: 15
 
 Metrics/PerceivedComplexity:
   Max: 15
 
 #
+# Naming
+#
+
+Naming/VariableNumber:
+  Enabled: false
+
+#
 # Style
 #
 
+Style/AsciiComments:
+  Enabled: false
+
 Style/ExponentialNotation:
+  Enabled: false
+
+Style/ExplicitBlockArgument:
   Enabled: false
 
 Style/FormatStringToken:
@@ -84,13 +105,22 @@ Style/HashTransformKeys:
 Style/HashTransformValues:
   Enabled: false
 
+Style/MultipleComparison:
+  Enabled: false
+
 Style/NumericPredicate:
+  Enabled: false
+
+Style/OptionalBooleanParameter:
   Enabled: false
 
 Style/RescueModifier:
   Enabled: false
 
 Style/SafeNavigation:
+  Enabled: false
+
+Style/SoleNestedConditional:
   Enabled: false
 
 Style/StringLiterals:

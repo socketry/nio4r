@@ -105,12 +105,15 @@ static size_t NIO_Monitor_memsize(const void *data)
 static VALUE NIO_Monitor_initialize(VALUE self, VALUE io, VALUE interests, VALUE selector_obj)
 {
     struct NIO_Monitor *monitor;
-    struct NIO_Selector *selector;
     ID interests_id;
 
     interests_id = SYM2ID(interests);
 
     TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
+
+    if (monitor->self != Qnil) {
+        rb_raise(rb_eRuntimeError, "monitor is already initialized");
+    }
 
     if (interests_id == rb_intern("r")) {
         monitor->interests = EV_READ;
@@ -127,22 +130,27 @@ static VALUE NIO_Monitor_initialize(VALUE self, VALUE io, VALUE interests, VALUE
 
     rb_ivar_set(self, rb_intern("io"), io);
     rb_ivar_set(self, rb_intern("interests"), interests);
-    rb_ivar_set(self, rb_intern("selector"), selector_obj);
-
-    selector = NIO_Selector_unwrap(selector_obj);
 
     RB_OBJ_WRITE(self, &monitor->self, self);
     monitor->ev_io.data = (void *)monitor;
 
-    /* We can safely hang onto this as we also hang onto a reference to the
-       object where it originally came from */
-    monitor->selector = selector;
-
-    if (monitor->interests) {
-        ev_io_start(selector->ev_loop, &monitor->ev_io);
-    }
+    /* The event loop refers to the monitor, so it must be registered before it's started */
+    NIO_Selector_add_monitor(selector_obj, io, self);
 
     return Qnil;
+}
+
+void NIO_Monitor_start(VALUE self, VALUE selector)
+{
+    struct NIO_Monitor *monitor;
+    TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
+
+    /* We can safely hang onto this as we also hang onto a reference to the
+       object where it originally came from */
+    rb_ivar_set(self, rb_intern("selector"), selector);
+    monitor->selector = NIO_Selector_unwrap(selector);
+
+    ev_io_start(monitor->selector->ev_loop, &monitor->ev_io);
 }
 
 static VALUE NIO_Monitor_close(int argc, VALUE *argv, VALUE self)
@@ -304,6 +312,10 @@ static void NIO_Monitor_update_interests(VALUE self, int interests)
 
     if (NIO_Monitor_is_closed(self) == Qtrue) {
         rb_raise(rb_eEOFError, "monitor is closed");
+    }
+
+    if (monitor->selector->closed) {
+        rb_raise(rb_eIOError, "selector is closed");
     }
 
     if (interests) {
