@@ -30,7 +30,9 @@ jobs:
           ruby-version: "3.4"
       # Other jobs can write to the shared cache. This job selects the published commit, so does not use it:
       - name: Install dependencies
-        run: bundle install
+        run: |
+          bundle config set --local path vendor/bundle
+          bundle install
       - id: inspect
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -98,9 +100,12 @@ jobs:
         with:
           ruby-version: "3.4"
           rubygems: '4.0.21'
-      # Other jobs can write to the shared cache, so do not use it with publishing credentials:
+      # Other jobs can write to the shared cache, so do not use it with publishing credentials.
+      # Install the project's gems separately, so they can't affect the signing tool:
       - name: Install dependencies
-        run: bundle install
+        run: |
+          bundle config set --local path vendor/bundle
+          bundle install
       - name: Build or restore artifact
         id: build
         env:
