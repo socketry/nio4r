@@ -145,8 +145,6 @@ static size_t NIO_Monitor_memsize(const void *data)
 static VALUE NIO_Monitor_initialize(VALUE self, VALUE io, VALUE interests, VALUE selector_obj)
 {
     struct NIO_Monitor *monitor;
-    VALUE io_obj;
-    int descriptor;
 
     TypedData_Get_Struct(self, struct NIO_Monitor, &NIO_Monitor_type, monitor);
 
@@ -165,9 +163,7 @@ static VALUE NIO_Monitor_initialize(VALUE self, VALUE io, VALUE interests, VALUE
         rb_raise(rb_eArgError, "invalid event type %s (must be :r, :w, or :rw)", RSTRING_PTR(rb_funcall(interests, id_inspect, 0)));
     }
 
-    io_obj = RB_TYPE_P(io, T_FILE) ? io : rb_convert_type(io, T_FILE, "IO", "to_io");
-    descriptor = rb_io_descriptor(io_obj);
-
+    int descriptor = rb_io_descriptor(rb_convert_type(io, T_FILE, "IO", "to_io"));
     ev_io_init(&monitor->ev_io, NIO_Selector_monitor_callback, descriptor, monitor->interests);
 
     RB_OBJ_WRITE(self, &monitor->self, self);

@@ -9,7 +9,6 @@
 #include "libev.h"
 #include "ruby.h"
 #include "ruby/io.h"
-#include "ruby/thread.h"
 
 #ifndef HAVE_RB_GC_MARK_MOVABLE
 #define rb_gc_mark_movable rb_gc_mark

@@ -232,7 +232,6 @@ static void NIO_Selector_free(void *data)
 
 static size_t NIO_Selector_memsize(const void *data)
 {
-    (void)data;
     return sizeof(struct NIO_Selector);
 }
 
@@ -241,8 +240,6 @@ static VALUE NIO_Selector_supported_backends(VALUE klass)
 {
     unsigned int backends = ev_supported_backends();
     VALUE result = rb_ary_new();
-
-    (void)klass;
 
     if (backends & EVBACKEND_EPOLL) {
         rb_ary_push(result, sym_epoll);
@@ -666,9 +663,6 @@ static VALUE NIO_Selector_is_empty(VALUE self)
 /* Called whenever a timeout fires on the event loop */
 static void NIO_Selector_timeout_callback(struct ev_loop *ev_loop, struct ev_timer *timer, int revents)
 {
-    (void)ev_loop;
-    (void)timer;
-    (void)revents;
 }
 
 /* Called whenever a wakeup request is sent to a selector */
@@ -676,9 +670,6 @@ static void NIO_Selector_wakeup_callback(struct ev_loop *ev_loop, struct ev_io *
 {
     char buffer[128];
     struct NIO_Selector *selector = (struct NIO_Selector *)io->data;
-
-    (void)ev_loop;
-    (void)revents;
 
     selector->selecting = 0;
     selector->wakeup_fired = 1;
@@ -695,7 +686,6 @@ void NIO_Selector_monitor_callback(struct ev_loop *ev_loop, struct ev_io *io, in
     struct NIO_Selector *selector = monitor_data->selector;
     VALUE monitor = monitor_data->self;
 
-    (void)ev_loop;
     assert(monitor_data->interests != 0);
 
     assert(selector != 0);
