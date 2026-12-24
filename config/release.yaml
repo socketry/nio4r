@@ -1,0 +1,41 @@
+---
+schema: 1
+repository: socketry/nio4r
+branch: main
+checks:
+- ubuntu-latest, 2.6
+- ubuntu-latest, 2.7
+- ubuntu-latest, 3.0
+- ubuntu-latest, 3.1
+- ubuntu-latest, 3.2
+- ubuntu-latest, 3.3
+- ubuntu-latest, 3.4
+- ubuntu-latest, jruby
+- ubuntu-latest, truffleruby
+- macos-latest, 2.6
+- macos-latest, 2.7
+- macos-latest, 3.0
+- macos-latest, 3.1
+- macos-latest, 3.2
+- macos-latest, 3.3
+- macos-latest, 3.4
+- macos-latest, truffleruby
+- windows-latest, 2.6
+- windows-latest, 2.7
+- windows-latest, 3.0
+- windows-latest, 3.1
+- windows-latest, 3.2
+- windows-latest, 3.3
+- windows-latest, 3.4
+- Release validation
+approvals: 2
+ruby: '3.4'
+environment: rubygems
+reviewers:
+- socketry/managers
+platforms:
+  java:
+    ruby: jruby-9.4
+    build: bundle exec rake compile
+    files:
+    - lib/nio4r_ext.jar

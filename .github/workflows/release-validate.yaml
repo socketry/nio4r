@@ -1,0 +1,70 @@
+name: Validate release
+
+on:
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+env:
+  BUNDLE_WITH: maintenance
+
+jobs:
+  # Runs project code and its dependencies, so has no credentials. Its package is verified before use.
+  package-java:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      BUNDLE_WITH: ""
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "jruby-9.4"
+      - name: Install dependencies
+        run: bundle install
+      - name: Generate platform files
+        run: "bundle exec rake compile"
+      - name: Build unsigned package
+        run: gem build *.gemspec
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-java
+          path: "*.gem"
+          if-no-files-found: error
+          overwrite: true
+
+  validate:
+    name: Release validation
+    needs: [package-java]
+    # GitHub accepts a skipped required check, so run even if a platform build fails:
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - name: Regenerate release content
+        env:
+          RELEASE_BASE: ${{ github.event.pull_request.base.sha }}
+        run: bundle exec bake gem:github:release:validate "base=$RELEASE_BASE"
+      - name: Build unsigned package
+        run: bundle exec bake gem:build signing_key=false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          path: pkg
+          merge-multiple: true
+      - name: Verify platform packages
+        run: bundle exec bake gem:github:release:verify
