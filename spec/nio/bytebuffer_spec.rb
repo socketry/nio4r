@@ -335,6 +335,12 @@ RSpec.describe NIO::ByteBuffer do
         expect { bytebuffer.read_from(peer) }.to raise_error(NIO::ByteBuffer::OverflowError)
       end
 
+      it "raises an error which refers to the read", if: NIO.engine == "libev" do
+        IO.pipe do |_, writer|
+          expect { bytebuffer.read_from(writer) }.to raise_error(Errno::EBADF, /read/)
+        end
+      end
+
       it "returns 0 if no data is available" do
         expect(bytebuffer.read_from(peer)).to eq 0
       end
