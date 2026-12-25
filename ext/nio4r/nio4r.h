@@ -19,7 +19,7 @@ struct NIO_Selector {
     int closed, selecting;
     int running; /* The number of (nested) calls to ev_run */
     int wakeup_reader, wakeup_writer;
-    volatile int wakeup_fired;
+    int wakeup_fired;
 
     VALUE ready_array;
 };
